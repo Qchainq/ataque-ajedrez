@@ -12,4 +12,6 @@ Réplica manual de ajedrez con sugerencias de Stockfish, instalable como app en 
 
 Sigue siendo manual: cambias al icono de Ataque, anotas la jugada y vuelves. No lee la app del ajedrez ni se superpone a ella.
 
-![Sugerencia con Mate en 2](preview-mate.png)
+![Barra fija de sugerencia en el iPhone](preview-iphone.png)
+
+También incluye modo agresivo con detección de mates forzados y una barra fija en móvil para anotar y consultar sin perder de vista la sugerencia.
