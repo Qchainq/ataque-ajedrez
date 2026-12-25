@@ -14,4 +14,4 @@ Sigue siendo manual: cambias al icono de Ataque, anotas la jugada y vuelves. No 
 
 ![Barra fija de sugerencia en el iPhone](preview-iphone.png)
 
-También incluye modo agresivo con detección de mates forzados y una barra fija en móvil para anotar y consultar sin perder de vista la sugerencia.
+Por defecto juega a **máxima precisión**: usa la mejor jugada de Stockfish, con 2,5 s de análisis, sin sesgo de ataque. El modo agresivo es opcional y más arriesgado. Incluye detección de mates forzados y una barra fija en móvil para anotar y consultar sin perder de vista la sugerencia.
