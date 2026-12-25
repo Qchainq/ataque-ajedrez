@@ -12,6 +12,8 @@ Réplica manual de ajedrez con sugerencias de Stockfish, instalable como app en 
 
 Sigue siendo manual: cambias al icono de Ataque, anotas la jugada y vuelves. No lee la app del ajedrez ni se superpone a ella.
 
+En el pie de la app aparece **Versión X.Y.Z · código de compilación** para comprobar que la actualización se aplicó.
+
 ![Barra fija de sugerencia en el iPhone](preview-iphone.png)
 
 Por defecto juega a **máxima precisión**: usa la mejor jugada de Stockfish, con 2,5 s de análisis, sin sesgo de ataque. El modo agresivo es opcional y más arriesgado. Incluye detección de mates forzados y una barra fija en móvil para anotar y consultar sin perder de vista la sugerencia.
