@@ -1,0 +1,24 @@
+Ataque en el iPhone
+===================
+
+Esta carpeta es la app lista para publicar como PWA.
+
+1. Sube TODO el contenido de esta carpeta a un alojamiento estático con HTTPS
+   (GitHub Pages, Cloudflare Pages, Netlify…). Debe quedar accesible como
+   https://.../ con index.html en la raíz.
+2. Abre esa dirección en Safari del iPhone.
+3. Toca Compartir > Añadir a pantalla de inicio. Nombre: Ataque.
+4. Abre Ataque desde el icono. La primera vez necesita conexión (descargará
+   unos 1,1 MB); después funciona sin conexión.
+
+Nota: ábrela siempre desde el icono instalado. La partida y tu color se
+guardan en el navegador de ese iPhone.
+
+Si juegas en la misma Wi-Fi que el Mac (con el Mac encendido), desde la raíz
+del proyecto puedes probar antes:
+
+    npm run dev:lan
+
+y abrir en Safari la dirección http://IP-DEL-MAC:4173 que muestra la terminal.
+En ese modo no hay instalación offline de verdad, porque http:// en una red
+local no es un contexto seguro.
