@@ -1,0 +1,11 @@
+node_modules/
+.npm-cache/
+.npm-logs/
+dist/
+screenshot-*.png
+temp-*.png
+crop-*.png
+diag-*.png
+
+# Copia de publicación que genera el build; la web se sirve desde la raíz.
+site/

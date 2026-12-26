@@ -17,3 +17,18 @@ En el pie de la app aparece **Versión X.Y.Z · código de compilación** para c
 ![Barra fija de sugerencia en el iPhone](preview-iphone.png)
 
 Por defecto juega a **máxima precisión**: usa la mejor jugada de Stockfish, con 2,5 s de análisis, sin sesgo de ataque. El modo agresivo es opcional y más arriesgado. Incluye detección de mates forzados y una barra fija en móvil para anotar y consultar sin perder de vista la sugerencia.
+
+## Desarrollo
+
+El código fuente está en `src/` y las pruebas en `tests/`. El `index.html`, `sw.js`, `manifest.webmanifest` e `icons/` de la raíz los genera el build y son lo que publica GitHub Pages: no los edites a mano.
+
+```bash
+npm ci
+npm run build      # regenera la app
+npm run dev        # build + servidor en http://localhost:4173
+npm run test:all   # todas las pruebas; las de interfaz necesitan Chrome
+```
+
+## Licencia
+
+**GPL-3.0-or-later**, porque incorpora Stockfish y chessops. Consulta [LICENSE](LICENSE) y [THIRD_PARTY.md](THIRD_PARTY.md).

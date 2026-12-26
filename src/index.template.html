@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10241c">
+  <meta name="description" content="Ataque: replica en este tablero las jugadas de tu partida y recibe sugerencias tácticas para atacar al rey.">
+  <title>Ataque · Ajedrez táctico</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2312271f'/%3E%3Ctext x='32' y='48' text-anchor='middle' font-size='44' fill='%23d7f36b'%3E%E2%99%9E%3C/text%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Ataque">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <style>
+/*__STYLES__*/
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#suggestion-card">Saltar a la sugerencia</a>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand" aria-label="Ataque, ajedrez táctico">
+        <span class="brand-mark" id="brand-mark" aria-hidden="true"></span>
+        <span class="brand-copy">
+          <span class="brand-name">Ataque</span>
+          <span class="brand-tag">Ajedrez táctico</span>
+        </span>
+      </div>
+      <div class="topbar-actions">
+        <span class="privacy-note"><span class="privacy-dot" aria-hidden="true"></span>Stockfish local</span>
+        <div class="side-picker" id="side-picker" role="group" aria-label="Elige tu color: blancas o negras. Cambiar de lado inicia una partida nueva.">
+          <span class="side-picker-label" aria-hidden="true">Juegas con</span>
+          <button class="side-option" type="button" data-side="w" aria-pressed="true" title="Sugerencias para blancas (inicia una partida nueva)">
+            <span class="side-dot side-dot-white" aria-hidden="true"></span>Blancas
+          </button>
+          <button class="side-option" type="button" data-side="b" aria-pressed="false" title="Sugerencias para negras (inicia una partida nueva)">
+            <span class="side-dot side-dot-black" aria-hidden="true"></span>Negras
+          </button>
+        </div>
+        <button class="button button-ghost" id="undo-btn" type="button" disabled>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 7 7v4"/></svg>
+          <span class="button-label">Deshacer</span>
+        </button>
+        <button class="button button-solid" id="new-game-btn" type="button">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span class="button-label">Nueva partida</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="play-area" aria-label="Partida">
+        <div class="board-column">
+          <div class="status-row">
+            <div class="status-copy">
+              <p class="eyebrow" id="status-eyebrow">Partida libre</p>
+              <h1 class="status-title" id="status-title" aria-live="polite">Tu turno, blancas.</h1>
+              <p class="status-subtitle" id="status-subtitle">Mueve una pieza o pide una idea.</p>
+            </div>
+            <div class="turn-chip" id="turn-chip" aria-hidden="true">
+              <span class="turn-stone" id="turn-stone"></span>
+              <span id="turn-label">Blancas</span>
+            </div>
+          </div>
+
+          <div class="review-bar" id="review-bar" hidden>
+            <span class="review-copy">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v5l3 2"/></svg>
+              <span id="review-text">Estás viendo una posición anterior.</span>
+            </span>
+            <button class="review-return" id="return-live-btn" type="button">Volver al presente <span aria-hidden="true">→</span></button>
+          </div>
+
+          <div class="board-frame">
+            <div class="board-stage">
+              <div class="board" id="board" role="group" aria-label="Tablero de ajedrez. Juegas con blancas."></div>
+              <svg class="arrows" id="arrows" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"></svg>
+              <div class="promotion-overlay" id="promotion-overlay" hidden>
+                <div class="promotion-dialog" role="dialog" aria-modal="true" aria-labelledby="promotion-title" aria-describedby="promotion-desc">
+                  <h2 id="promotion-title">Corona el peón</h2>
+                  <p id="promotion-desc">Elige la pieza que quieres en la última fila.</p>
+                  <div class="promotion-options" id="promotion-options"></div>
+                  <button class="promotion-cancel" id="promotion-cancel" type="button">Cancelar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="board-hint" id="board-hint">Toca una pieza y luego su casilla. También puedes arrastrar.</p>
+        </div>
+      </section>
+
+      <aside class="side-column" aria-label="Entrenador y jugadas">
+        <form class="move-entry-card" id="move-entry" autocomplete="off" novalidate>
+          <div class="move-entry-heading">
+            <label class="move-entry-label" for="move-input">Anotar jugada</label>
+            <span class="move-entry-tag">Entrada rápida</span>
+          </div>
+          <div class="move-entry-row">
+            <input class="move-entry-input" id="move-input" name="move" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e4, Cf3, e2e4…" aria-describedby="move-entry-feedback">
+            <button class="move-entry-submit" id="move-entry-submit" type="submit">Anotar</button>
+          </div>
+          <p class="move-entry-feedback" id="move-entry-feedback" role="status" aria-live="polite">Escribe una jugada o pega varias: 1. e4 e5 2. Nf3 Nc6</p>
+        </form>
+
+        <section class="suggestion-card" id="suggestion-card" aria-labelledby="suggestion-heading" data-aggressive="true">
+          <header class="card-heading">
+            <div class="card-kicker">
+              <svg class="kicker-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.1 2.8c.5 3.3-2.6 4.6-2.6 7.6 0 1.1.7 2 1.7 2.4-.1-1.6.7-2.9 2.1-4.2.2 1.6 1.5 2.6 1.5 4.7 0 1.9-1.5 3.3-3.4 3.3a3.8 3.8 0 0 1-3.8-3.9c0-3.4 2.8-6.4 4.5-9.9Z"/><path d="M17.8 11.7c1.7 1.5 2.8 3.3 2.8 5.4a5.7 5.7 0 0 1-1.8 4.1c.6-1 .8-2 .8-3 0-2.1-1.1-4.3-1.8-6.5Z"/></svg>
+              <span id="suggestion-heading">Sugerencia</span>
+            </div>
+            <span class="side-pill" id="suggestion-side">Blancas</span>
+          </header>
+
+          <div class="aggressive-panel" id="aggressive-panel">
+            <div class="aggressive-copy">
+              <span class="aggressive-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.6 3-2.4 4.3-2.4 7 0 1.2.7 2.2 1.8 2.6-.1-1.6.8-2.8 2.1-4 .3 1.5 1.7 2.6 1.7 4.7 0 1.8-1.5 3.2-3.4 3.2a3.9 3.9 0 0 1-3.9-3.9c0-3.3 2.7-6.1 4.1-9.6Z"/><path d="M12 21h7"/><path d="M15 18v3"/></svg>
+              </span>
+              <span class="aggressive-text">
+                <span class="aggressive-label" id="aggressive-label">Modo agresivo</span>
+                <span class="aggressive-help" id="aggressive-help">Precisión máxima: la mejor jugada.</span>
+              </span>
+            </div>
+            <label class="switch" for="aggressive-toggle">
+              <input type="checkbox" id="aggressive-toggle" role="switch" aria-labelledby="aggressive-label" aria-describedby="aggressive-help">
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            </label>
+          </div>
+
+          <div class="suggestion-content" id="suggestion-content" aria-live="polite"></div>
+
+          <button class="suggest-button" id="suggest-btn" type="button">
+            <span class="suggest-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 16 .7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7L19 16Z"/></svg>
+            </span>
+            <span id="suggest-btn-label">Sugerir jugada</span>
+          </button>
+          <p class="suggestion-footnote" id="suggestion-footnote">La idea aparecerá marcada con una flecha en el tablero.</p>
+        </section>
+
+        <section class="history-card" aria-labelledby="history-heading">
+          <header class="history-heading">
+            <div>
+              <p class="eyebrow">La partida</p>
+              <h2 id="history-heading">Réplica de jugadas</h2>
+            </div>
+            <span class="live-pill" id="history-mode"><span class="live-dot" aria-hidden="true"></span><span id="history-mode-label">En vivo</span></span>
+          </header>
+          <div class="move-list-wrap">
+            <div class="move-list" id="move-list"></div>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="page-footer">
+      <span>Réplica manual.</span>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <span>Análisis 100 % local, sin conexión.</span>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <span class="footer-version" id="app-version" title="Versión instalada de Ataque">Versión __ATAQUE_VERSION_LABEL__</span>
+    </footer>
+  </div>
+
+  <section class="mobile-suggestion" id="mobile-suggestion" aria-label="Sugerencia fija" hidden>
+    <div class="mobile-suggestion-head">
+      <div class="mobile-suggestion-summary">
+        <span class="mobile-suggestion-kicker">Sugerencia</span>
+        <p class="mobile-suggestion-san" id="mobile-suggestion-san"></p>
+      </div>
+      <span class="tag mobile-suggestion-tag" id="mobile-suggestion-tag" data-tone="lime"></span>
+      <button class="mobile-suggestion-detail-toggle" id="mobile-suggestion-detail-toggle" type="button" aria-controls="mobile-suggestion-detail" aria-expanded="false">
+        <span id="mobile-suggestion-detail-label">Ver idea</span>
+        <span class="mobile-suggestion-caret" aria-hidden="true">▾</span>
+      </button>
+    </div>
+    <div class="mobile-suggestion-actions" id="mobile-suggestion-actions">
+      <button class="mobile-suggestion-play" id="mobile-suggestion-play" type="button">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4.5v15l13-7.5L6 4.5Z"/></svg>
+        <span>Jugar sugerencia</span>
+      </button>
+      <button class="mobile-suggestion-other" id="mobile-suggestion-other" type="button">Otra idea</button>
+    </div>
+    <div class="mobile-suggestion-detail" id="mobile-suggestion-detail" hidden>
+      <p class="mobile-suggestion-text" id="mobile-suggestion-text"></p>
+      <p class="mobile-suggestion-meta" id="mobile-suggestion-meta"></p>
+    </div>
+  </section>
+
+  <dialog class="side-dialog" id="side-dialog" tabindex="-1" aria-labelledby="side-dialog-title" aria-describedby="side-dialog-desc">
+    <div class="side-dialog-inner">
+      <p class="eyebrow" id="side-dialog-eyebrow">Antes de empezar</p>
+      <h2 id="side-dialog-title">¿Con cuáles juegas?</h2>
+      <p class="side-dialog-desc" id="side-dialog-desc">Elige tu color para esta partida. Tú anotas aquí las jugadas de ambos bandos; yo te sugiero las tuyas.</p>
+      <div class="side-dialog-options">
+        <button class="side-choice" type="button" data-choice="w">
+          <span class="side-choice-art" id="side-choice-white" aria-hidden="true"></span>
+          <span class="side-choice-name">Blancas</span>
+          <span class="side-choice-note">Mueves primero</span>
+        </button>
+        <button class="side-choice" type="button" data-choice="b">
+          <span class="side-choice-art" id="side-choice-black" aria-hidden="true"></span>
+          <span class="side-choice-name">Negras</span>
+          <span class="side-choice-note">El rival mueve primero</span>
+        </button>
+      </div>
+      <button class="side-dialog-cancel" id="side-dialog-cancel" type="button">Cancelar</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="sr-only" id="announcer" aria-live="polite"></div>
+  <noscript><p class="noscript">Ataque necesita JavaScript para mostrar el tablero y calcular sugerencias.</p></noscript>
+  <script>
+/*__APP__*/
+  </script>
+</body>
+</html>
