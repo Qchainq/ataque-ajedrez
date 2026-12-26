@@ -6,6 +6,7 @@ import { parseUci } from 'chessops/util';
 import { makeSan } from 'chessops/san';
 import stockfishWorkerSource from 'virtual:stockfish-worker-source';
 import { findBestMove, positionFromFen } from './engine.js';
+import { chooseRivalMove, fallbackRivalMove, LEVELS } from './rival.js';
 import {
   candidateFromInfo,
   chooseStockfishCandidate,
@@ -142,7 +143,10 @@ function stockfishSearch(request) {
     // agresivo necesita varias para poder elegir con estilo. "Otra idea" pide
     // una línea extra por cada sugerencia ya descartada.
     const baseMultiPv = request.aggressive ? 4 : 1;
-    const multiPv = Math.min(16, Math.max(baseMultiPv, (request.exclude?.length || 0) + baseMultiPv));
+    const level = request.type === 'rival' ? LEVELS[request.level] : null;
+    const multiPv = level
+      ? level.lines
+      : Math.min(16, Math.max(baseMultiPv, (request.exclude?.length || 0) + baseMultiPv));
     const search = {
       candidates: new Map(),
       resolve,
@@ -154,7 +158,8 @@ function stockfishSearch(request) {
     // Con las jugadas, Stockfish sabe qué posiciones ya se han repetido.
     const moves = request.moves?.length ? ` moves ${request.moves.join(' ')}` : '';
     stockfish.postMessage(`position fen ${moves ? request.startFen : request.fen}${moves}`);
-    stockfish.postMessage(`go movetime ${Math.max(60, Math.floor(request.timeMs || 1500))}`);
+    const time = Math.max(60, Math.floor(request.timeMs || 1500));
+    stockfish.postMessage(level ? `go depth ${level.depth} movetime ${time}` : `go movetime ${time}`);
 
     search.timer = setTimeout(() => {
       if (activeSearch !== search) return;
@@ -194,12 +199,14 @@ function buildStockfishResult(request, candidates) {
     const move = parseUci(candidate.uci);
     return Boolean(move && position.isLegal(move));
   });
-  const chosen = chooseStockfishCandidate(legalCandidates, {
-    fen: request.fen,
-    aggressive: !!request.aggressive,
-    exclude: request.exclude || [],
-    margin: AGGRESSIVE_MARGIN_CP,
-  });
+  const chosen = request.type === 'rival'
+    ? chooseRivalMove(legalCandidates, request.level)
+    : chooseStockfishCandidate(legalCandidates, {
+      fen: request.fen,
+      aggressive: !!request.aggressive,
+      exclude: request.exclude || [],
+      margin: AGGRESSIVE_MARGIN_CP,
+    });
 
   if (!chosen) {
     return {
@@ -248,6 +255,7 @@ function buildStockfishResult(request, candidates) {
 }
 
 function fallbackSearch(request) {
+  if (request.type === 'rival') return fallbackRivalMove(request.fen, request.level, { timeMs: request.timeMs });
   return findBestMove(request.fen, {
     aggressive: request.aggressive,
     timeMs: request.timeMs,

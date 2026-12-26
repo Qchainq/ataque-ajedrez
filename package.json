@@ -1,12 +1,12 @@
 {
   "name": "ataque-ajedrez",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "description": "Tablero de réplica manual de ajedrez con sugerencias de Stockfish, entrada rápida y modo agresivo.",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test tests/engine.test.mjs tests/move-input.test.mjs tests/stockfish-select.test.mjs tests/setup.test.mjs",
+    "test": "node --test tests/engine.test.mjs tests/move-input.test.mjs tests/stockfish-select.test.mjs tests/setup.test.mjs tests/rival.test.mjs",
     "dev": "node build.mjs && node serve.mjs",
     "test:e2e": "node --test tests/e2e.test.mjs",
     "pretest": "node build.mjs",

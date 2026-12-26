@@ -18,6 +18,16 @@ En el pie de la app aparece **Versión X.Y.Z · código de compilación** para c
 
 Por defecto juega a **máxima precisión**: usa la mejor jugada de Stockfish, con 2,5 s de análisis, sin sesgo de ataque. El modo agresivo es opcional y más arriesgado. Incluye detección de mates forzados y una barra fija en móvil para anotar y consultar sin perder de vista la sugerencia.
 
+## Jugar contra la app
+
+Al empezar una partida, elige quién mueve al rival: tú a mano, o la app en uno de sus tres niveles. También se puede cambiar a mitad de partida en Ajustes.
+
+- **Principiante**: mira poco y comete errores a propósito.
+- **Medio**: juega con sentido y castiga los fallos claros, pero a veces se equivoca.
+- **Pro**: toda la fuerza de Stockfish, sin errores a propósito.
+
+Contra la app no hay sugerencias automáticas: pide una pista cuando la necesites. Las pistas dan siempre la mejor jugada, sea cual sea el nivel del rival.
+
 ## Empezar desde una imagen
 
 Si la partida ya está avanzada, pulsa **Desde imagen** y elige una captura del tablero. La app reconoce las piezas, marca en naranja las que no tiene claras y te deja corregirlas antes de empezar. La imagen se procesa en tu dispositivo: no se envía a ningún sitio.

@@ -122,7 +122,7 @@
           <header class="history-heading">
             <div>
               <p class="eyebrow">La partida</p>
-              <h2 id="history-heading">Réplica de jugadas</h2>
+              <h2 id="history-heading">Jugadas</h2>
             </div>
             <span class="live-pill" id="history-mode"><span class="live-dot" aria-hidden="true"></span><span id="history-mode-label">En vivo</span></span>
           </header>
@@ -181,6 +181,16 @@
       <p class="eyebrow" id="side-dialog-eyebrow">Antes de empezar</p>
       <h2 id="side-dialog-title">¿Con cuáles juegas?</h2>
       <p class="side-dialog-desc" id="side-dialog-desc">Elige tu color para esta partida. Tú anotas aquí las jugadas de ambos bandos; yo te sugiero las tuyas.</p>
+      <div class="rival-field">
+        <span class="setup-label" id="new-rival-label">¿Quién mueve al rival?</span>
+        <div class="setup-segment rival-picker" id="new-rival" role="group" aria-labelledby="new-rival-label">
+          <button type="button" data-rival="replica" aria-pressed="true">Yo, a mano</button>
+          <button type="button" data-rival="easy" aria-pressed="false">Principiante</button>
+          <button type="button" data-rival="medium" aria-pressed="false">Medio</button>
+          <button type="button" data-rival="pro" aria-pressed="false">Pro</button>
+        </div>
+        <p class="rival-help" data-rival-help></p>
+      </div>
       <div class="side-dialog-options">
         <button class="side-choice" type="button" data-choice="w">
           <span class="side-choice-art" id="side-choice-white" aria-hidden="true"></span>
@@ -214,6 +224,16 @@
           </button>
         </div>
       <p class="settings-note">Cambiar de color empieza una partida nueva.</p>
+      <div class="rival-field">
+        <span class="setup-label" id="live-rival-label">¿Quién mueve al rival?</span>
+        <div class="setup-segment rival-picker" id="live-rival" role="group" aria-labelledby="live-rival-label">
+          <button type="button" data-rival="replica" aria-pressed="true">Yo, a mano</button>
+          <button type="button" data-rival="easy" aria-pressed="false">Principiante</button>
+          <button type="button" data-rival="medium" aria-pressed="false">Medio</button>
+          <button type="button" data-rival="pro" aria-pressed="false">Pro</button>
+        </div>
+        <p class="rival-help" data-rival-help></p>
+      </div>
           <div class="aggressive-panel" id="aggressive-panel">
             <div class="aggressive-copy">
               <span class="aggressive-icon" aria-hidden="true">
@@ -264,6 +284,16 @@
               <button type="button" data-value="w" aria-pressed="false">Blancas</button>
               <button type="button" data-value="b" aria-pressed="false">Negras</button>
             </div>
+          </div>
+          <div class="rival-field">
+            <span class="setup-label" id="setup-rival-label">Mueve al rival</span>
+            <div class="setup-segment rival-picker" id="setup-rival" role="group" aria-labelledby="setup-rival-label">
+              <button type="button" data-rival="replica" aria-pressed="true">Yo, a mano</button>
+              <button type="button" data-rival="easy" aria-pressed="false">Principiante</button>
+              <button type="button" data-rival="medium" aria-pressed="false">Medio</button>
+              <button type="button" data-rival="pro" aria-pressed="false">Pro</button>
+            </div>
+            <p class="rival-help" data-rival-help></p>
           </div>
           <div class="setup-field" id="setup-castling-field">
             <span class="setup-label" id="setup-castling-label">Aún pueden enrocar</span>

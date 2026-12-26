@@ -3217,3 +3217,66 @@ button:disabled {
     padding: 0 6px;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Elección de rival                                                          */
+/* -------------------------------------------------------------------------- */
+
+.rival-field {
+  margin: 14px 0;
+}
+
+.rival-picker {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.setup-side .rival-field {
+  margin: 0;
+}
+
+.setup-side .rival-picker {
+  grid-template-columns: 1fr 1fr;
+}
+
+.setup-segment.rival-picker button {
+  min-height: 42px;
+}
+
+.rival-help {
+  min-height: 2.8em;
+  margin: 6px 2px 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.setup-side .rival-help {
+  display: none;
+}
+
+.side-dialog-desc {
+  margin-bottom: 12px;
+}
+
+@media (max-width: 720px) {
+  .rival-picker {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .setup-side .rival-field {
+    grid-column: 1 / -1;
+  }
+
+  .setup-side .rival-picker {
+    grid-template-columns: repeat(4, auto);
+  }
+
+  .setup-side .rival-picker button {
+    font-size: 12px;
+  }
+
+  .side-choice-art {
+    width: 44px;
+    height: 44px;
+  }
+}

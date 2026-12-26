@@ -889,3 +889,142 @@ test('una imagen sin tablero o rota se explica y no toca la partida', SKIP, asyn
     await context.close();
   }
 });
+
+async function startAgainst(page, level, color) {
+  await page.click('#new-game-btn');
+  await page.click(`#new-rival [data-rival="${level}"]`);
+  await chooseSide(page, color);
+}
+
+const waitForMoves = (page, count) => page.waitForFunction(
+  (expected) => window.__ataque.getHistory().length === expected,
+  count,
+  { timeout: 20000 },
+);
+
+test('jugar contra la app: responde sola, pista a petición y deshacer', SKIP, async () => {
+  const { page, context, errors } = await newHookedPage();
+  try {
+    await startAgainst(page, 'easy', 'w');
+    await waitForTitle(page, 'Tu turno, blancas.');
+    assert.match(await page.locator('#status-eyebrow').textContent(), /Principiante/);
+    // No hay sugerencia automática: es una partida.
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('.suggestion-result').count(), 0);
+    assert.equal(await page.locator('#suggest-btn-label').innerText(), 'Pedir pista');
+
+    await page.click('[data-square="e2"]');
+    await page.click('[data-square="e4"]');
+    await waitForTitle(page, 'El rival está pensando…');
+    // Las piezas del rival no se pueden mover.
+    assert.equal(await page.locator('.square[data-movable="true"]').count(), 0);
+    await page.click('[data-square="e7"]');
+    assert.equal(await page.locator('.square.selected').count(), 0);
+    await waitForMoves(page, 2);
+    await waitForTitle(page, 'Tu turno, blancas.');
+
+    await page.click('#suggest-btn');
+    await waitForSuggestion(page);
+    await page.click('[data-action="play-suggestion"]');
+    await waitForMoves(page, 4);
+
+    // Deshacer quita tu jugada y su respuesta, y no se vuelve a mover sola.
+    await page.click('#undo-btn');
+    await waitForMoves(page, 2);
+    await page.waitForTimeout(900);
+    assert.equal((await historySans(page)).length, 2);
+
+    // Deshacer mientras piensa anula la respuesta pendiente.
+    await enterMoves(page, 'a3');
+    await waitForMoves(page, 3);
+    await page.click('#undo-btn');
+    await page.waitForTimeout(1100);
+    assert.equal((await historySans(page)).length, 2);
+
+    await enterMoves(page, 'a3 h6');
+    assert.match(await page.locator('#move-entry-feedback').innerText(), /sólo tu jugada/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('con negras empieza la app; el nivel se guarda y se puede cambiar', SKIP, async () => {
+  const { page, context, errors } = await newHookedPage();
+  try {
+    await startAgainst(page, 'pro', 'b');
+    await waitForMoves(page, 1);
+    await waitForTitle(page, 'Tu turno, negras.');
+    // Su primera jugada no se puede deshacer: volvería a hacerla.
+    assert.equal(await page.locator('#undo-btn').isDisabled(), true);
+
+    // Revisar mientras piensa no pierde el turno del rival.
+    await enterMoves(page, 'e5');
+    await waitForMoves(page, 2);
+    await page.click('#prev-btn');
+    await page.waitForTimeout(900);
+    assert.equal((await historySans(page)).length, 2);
+    await page.click('#return-live-btn');
+    await waitForMoves(page, 3);
+
+    // Al recargar en su turno, el rival sigue y conserva el nivel.
+    await enterMoves(page, 'd6');
+    await waitForMoves(page, 4);
+    await page.reload();
+    await waitForMoves(page, 5);
+    assert.equal(await page.evaluate(() => window.__ataque.getRival()), 'pro');
+
+    // Pasar a réplica a mitad de partida devuelve las sugerencias automáticas.
+    await inSettings(page, () => page.click('#live-rival [data-rival="replica"]'));
+    await waitForSuggestion(page);
+    assert.equal((await historySans(page)).length, 5);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('el rival Pro remata y una partida terminada no sigue', SKIP, async () => {
+  const { page, context, errors } = await newHookedPage();
+  try {
+    await startAgainst(page, 'pro', 'w');
+    await enterMoves(page, 'f3');
+    await waitForMoves(page, 2);
+    await page.evaluate(() => window.__ataque.setPosition('rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2'));
+    await enterMoves(page, 'g4');
+    await waitForTitle(page, 'Jaque mate. Gana el rival.');
+    assert.deepEqual(await historySans(page), ['g4', 'Qh4#']);
+    assert.equal(await page.locator('#suggest-btn').isDisabled(), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('el rival también juega si el navegador bloquea los Web Workers', SKIP, async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  try {
+    await page.addInitScript(() => {
+      window.__ATAQUE_TEST_HOOK__ = true;
+      window.Worker = class {
+        constructor() {
+          throw new Error('Worker bloqueado para la prueba');
+        }
+      };
+    });
+    await page.goto(PAGE_URL);
+    await page.click('#new-rival [data-rival="medium"]');
+    await chooseSide(page, 'w');
+    // En móvil, la barra ofrece la pista en lugar de darla.
+    assert.equal(await page.locator('#mobile-suggestion-other').innerText(), 'Pedir pista');
+    assert.equal(await page.locator('#mobile-suggestion-play').isVisible(), false);
+    await page.click('[data-square="d2"]');
+    await page.click('[data-square="d4"]');
+    await waitForMoves(page, 2);
+    await page.click('#mobile-suggestion-other');
+    await page.waitForSelector('#mobile-suggestion-play', { state: 'visible', timeout: 15000 });
+  } finally {
+    await context.close();
+  }
+});

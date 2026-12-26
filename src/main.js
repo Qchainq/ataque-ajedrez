@@ -4,6 +4,7 @@ import PIECE_SVGS from 'virtual:piece-svgs';
 import { findBestMove } from './engine.js';
 import { describeSuggestion, engineSquareToAlgebraic, promotionToChar } from './coach.js';
 import { checkSetup, guessBottom, possibleCastling, sideInCheck } from './setup.js';
+import { fallbackRivalMove, RIVAL_NAMES, RIVALS } from './rival.js';
 import { findBoard, makeTemplate, readBoard } from './vision.js';
 import {
   describeEntryError,
@@ -20,6 +21,16 @@ const SUGGEST_DEPTH = 6;
 const STORAGE_KEY = 'ataque:modo-agresivo:v2';
 const GAME_STORAGE_KEY = 'ataque:partida:v1';
 const PLAYER_COLOR_STORAGE_KEY = 'ataque:lado';
+const RIVAL_STORAGE_KEY = 'ataque:rival';
+const RIVAL_TIME_MS = 2500;
+// Una respuesta instantánea no deja ver qué se ha movido.
+const RIVAL_MIN_DELAY_MS = 650;
+const RIVAL_HELP = {
+  replica: 'Tú anotas las jugadas de los dos bandos y yo te sugiero las tuyas.',
+  easy: 'La app juega contra ti y comete errores a propósito. Para empezar.',
+  medium: 'La app juega contra ti con sentido, pero a veces se equivoca.',
+  pro: 'La app juega contra ti con toda la fuerza de Stockfish. No perdona.',
+};
 const DEFAULT_MOVE_HELP = 'Escribe una jugada o pega varias: 1. e4 e5 2. Nf3 Nc6';
 const BOARD_ORDER_WHITE = Array.from(
   { length: 64 },
@@ -96,6 +107,23 @@ function writePlayerColorPreference(value) {
   }
 }
 
+function readRivalPreference() {
+  try {
+    const stored = window.localStorage.getItem(RIVAL_STORAGE_KEY);
+    return RIVALS.includes(stored) ? stored : 'replica';
+  } catch {
+    return 'replica';
+  }
+}
+
+function writeRivalPreference(value) {
+  try {
+    window.localStorage.setItem(RIVAL_STORAGE_KEY, value);
+  } catch {
+    /* El navegador puede bloquear localStorage: la app sigue funcionando. */
+  }
+}
+
 function sideName(color) {
   return color === 'w' ? 'blancas' : 'negras';
 }
@@ -116,6 +144,11 @@ const state = {
   suggestion: null,
   triedIdeas: [],
   suggestReq: null,
+  // Quién mueve al rival: 'replica' (a mano) o el nivel de la app.
+  rival: readRivalPreference(),
+  pendingRival: 'replica',
+  rivalReq: null,
+  refocusEntry: false,
   promotion: null,
   dragging: null,
   dragOver: null,
@@ -137,6 +170,7 @@ const els = {
   newGameBtn: document.getElementById('new-game-btn'),
   sidePicker: document.getElementById('side-picker'),
   sideDialog: document.getElementById('side-dialog'),
+  sideDialogDesc: document.getElementById('side-dialog-desc'),
   sideDialogEyebrow: document.getElementById('side-dialog-eyebrow'),
   sideDialogCancel: document.getElementById('side-dialog-cancel'),
   moveEntry: document.getElementById('move-entry'),
@@ -251,6 +285,7 @@ function setupWorker() {
 }
 
 function fallbackAnalysis(payload) {
+  if (payload.type === 'rival') return fallbackRivalMove(payload.fen, payload.level, { timeMs: payload.timeMs });
   return findBestMove(payload.fen, {
     aggressive: payload.aggressive,
     timeMs: payload.timeMs,
@@ -301,7 +336,7 @@ function saveCurrentGame() {
     ));
     window.localStorage.setItem(
       GAME_STORAGE_KEY,
-      JSON.stringify({ version: 1, side: state.playerColor, startFen: state.startFen, moves }),
+      JSON.stringify({ version: 1, side: state.playerColor, startFen: state.startFen, rival: state.rival, moves }),
     );
   } catch {
     /* Si el almacenamiento está bloqueado, la partida sigue en memoria. */
@@ -319,6 +354,7 @@ function clearSavedGame() {
 function restoreSavedGame() {
   let moves;
   let startFen = START_FEN;
+  let rival = 'replica';
   let savedSide = null;
   try {
     const raw = window.localStorage.getItem(GAME_STORAGE_KEY);
@@ -328,6 +364,7 @@ function restoreSavedGame() {
     if (typeof data.startFen === 'string') startFen = data.startFen;
     if (data.moves.length === 0 && startFen === START_FEN) return false;
     moves = data.moves;
+    if (RIVALS.includes(data.rival)) rival = data.rival;
     if (data.side === 'w' || data.side === 'b') savedSide = data.side;
   } catch {
     return false;
@@ -352,6 +389,7 @@ function restoreSavedGame() {
 
   state.game = game;
   state.startFen = startFen;
+  state.rival = rival;
   state.history = history;
   state.reviewIndex = null;
   state.historyRenderedCount = -1;
@@ -375,6 +413,28 @@ function gameInProgress() {
 /** 1 si la partida empezó moviendo las negras (posición cargada). */
 function plyOffset() {
   return state.startFen.split(' ')[1] === 'b' ? 1 : 0;
+}
+
+/** La app mueve al rival. */
+function hasRival() {
+  return state.rival !== 'replica';
+}
+
+/** El usuario puede mover ahora; contra la app, sólo en su turno. */
+function canMoveNow(view = getView()) {
+  return view.live && !view.game.isGameOver() && (!hasRival() || view.game.turn() === state.playerColor);
+}
+
+/**
+ * Jugadas que quita «Deshacer». En la réplica, una. Contra la app, hasta volver
+ * a tu turno: si no, el rival respondería otra vez y no habría forma de corregir.
+ */
+function pliesToUndo() {
+  if (!hasRival()) return Math.min(1, state.history.length);
+  for (let i = state.history.length - 1; i >= 0; i--) {
+    if (state.history[i].color === state.playerColor) return state.history.length - i;
+  }
+  return 0;
 }
 
 function currentPly() {
@@ -533,6 +593,17 @@ function coordinateMarkup(square) {
   return html;
 }
 
+function renderRivalPickers() {
+  for (const picker of document.querySelectorAll('.rival-picker')) {
+    const value = picker.id === 'live-rival' ? state.rival : state.pendingRival;
+    for (const button of picker.children) {
+      button.setAttribute('aria-pressed', String(button.dataset.rival === value));
+    }
+    picker.parentElement.querySelector('[data-rival-help]').textContent = RIVAL_HELP[value];
+  }
+  els.sideDialogDesc.textContent = 'Elige rival y pulsa tu color para empezar.';
+}
+
 function renderSidePicker() {
   if (!els.sidePicker) return;
   for (const button of els.sidePicker.querySelectorAll('[data-side]')) {
@@ -559,9 +630,9 @@ function renderBoard(view = getView(), { updateContent = true } = {}) {
   const suggestedFrom = suggestion ? engineSquareToAlgebraic(suggestion.from) : null;
   const suggestedTo = suggestion ? engineSquareToAlgebraic(suggestion.to) : null;
   const legalTargets = state.selected && state.targets ? state.targets : null;
-  // En la réplica se anotan las jugadas de ambos bandos. Sólo mandan las
-  // reglas: puede moverse la pieza del color al que le toca.
-  const canMoveNow = view.live && !view.game.isGameOver();
+  // En la réplica se anotan las jugadas de ambos bandos; contra la app, sólo
+  // las del usuario.
+  const movableNow = canMoveNow(view);
 
   for (const [square, button] of squareEls) {
     const piece = boardMap.get(square) || null;
@@ -589,7 +660,7 @@ function renderBoard(view = getView(), { updateContent = true } = {}) {
     if (state.dragOver === square) classes.push('drag-over');
     button.className = classes.join(' ');
 
-    const movable = canMoveNow && piece && piece.color === view.game.turn();
+    const movable = movableNow && piece && piece.color === view.game.turn();
     button.draggable = Boolean(movable);
     button.dataset.movable = movable ? 'true' : 'false';
     if (isSelected) button.setAttribute('aria-pressed', 'true');
@@ -723,6 +794,10 @@ function renderStatus(view = getView()) {
       subtitle = 'Mueve una pieza o revisa mi sugerencia.';
     }
     turn = state.playerColor === 'w' ? 'Blancas' : 'Negras';
+  } else if (hasRival()) {
+    eyebrow = `Contra la app · ${RIVAL_NAMES[state.rival]}`;
+    title = 'El rival está pensando…';
+    subtitle = `Mueven las ${sideName(view.game.turn())}.`;
   } else {
     eyebrow = 'Anota su jugada';
     title = `Turno de las ${sideName(view.game.turn())}.`;
@@ -732,6 +807,12 @@ function renderStatus(view = getView()) {
     turn = view.game.turn() === 'w' ? 'Blancas' : 'Negras';
   }
 
+  if (view.live && hasRival() && !view.game.isGameOver() && view.game.turn() === state.playerColor) {
+    eyebrow = `Contra la app · ${RIVAL_NAMES[state.rival]}`;
+    const last = lastMoveForView(view);
+    if (last) subtitle = `El rival jugó ${last.san}.${view.game.inCheck() ? ' Responde al jaque.' : ''}`;
+    else if (!view.game.inCheck()) subtitle = 'Mueve una pieza para empezar.';
+  }
   if (view.game.isGameOver()) turn = 'Final';
 
   els.statusEyebrow.textContent = eyebrow;
@@ -765,7 +846,7 @@ function renderStatus(view = getView()) {
     els.boardHint.textContent = 'Toca una pieza y luego su casilla.';
   }
 
-  els.undoBtn.disabled = state.history.length === 0 || !view.live;
+  els.undoBtn.disabled = pliesToUndo() === 0 || !view.live;
   els.prevBtn.disabled = view.ply === 0;
   els.nextBtn.disabled = view.live;
 }
@@ -775,6 +856,17 @@ function targetMark() {
 }
 
 function suggestionEmptyMarkup() {
+  if (hasRival()) {
+    return `
+      <div class="suggestion-empty">
+        ${targetMark()}
+        <div>
+          <h3>Te toca.</h3>
+          <p>Piensa tu jugada. Si te atascas, pide una pista.</p>
+        </div>
+      </div>
+    `;
+  }
   return `
     <div class="suggestion-empty">
       ${targetMark()}
@@ -787,6 +879,7 @@ function suggestionEmptyMarkup() {
 }
 
 function suggestionWaitingMarkup(color) {
+  if (hasRival()) return suggestionThinkingMarkup('El rival piensa…', `Nivel ${RIVAL_NAMES[state.rival]}.`);
   return `
     <div class="suggestion-empty suggestion-waiting">
       <span class="target-mark waiting-mark" aria-hidden="true">${ICON.wait}</span>
@@ -905,7 +998,7 @@ function renderSuggestion(view = getView()) {
     els.suggestionContent.innerHTML = suggestionEmptyMarkup();
   }
 
-  let label = 'Sugerir jugada';
+  let label = hasRival() && view.live ? 'Pedir pista' : 'Sugerir jugada';
   if (suggesting) {
     label = 'Buscando una idea…';
   } else if (showsSuggestion(view)) {
@@ -940,7 +1033,9 @@ function renderMobileSuggestion(view = getView()) {
   const searching = Boolean(state.suggestReq);
   // En revisión la barra también está: sirve para pedir la idea de esa posición.
   const reviewing = !view.live;
-  const active = !state.promotion && !view.game.isGameOver() && (hasSuggestion || searching || reviewing);
+  // Contra la app no se sugiere sin pedirlo: la barra ofrece una pista.
+  const offersHint = view.live && hasRival() && view.game.turn() === state.playerColor;
+  const active = !state.promotion && !view.game.isGameOver() && (hasSuggestion || searching || reviewing || offersHint);
 
   els.mobileSuggestion.hidden = !active;
   if (!active) {
@@ -967,14 +1062,16 @@ function renderMobileSuggestion(view = getView()) {
     return;
   }
 
-  els.mobileSuggestionPlay.hidden = reviewing;
-  els.mobileSuggestionOther.textContent = hasSuggestion ? 'Otra idea' : 'Analizar esta posición';
-  els.mobileSuggestionActions.classList.toggle('is-single', reviewing);
+  const single = reviewing || !hasSuggestion;
+  els.mobileSuggestionPlay.hidden = single;
+  els.mobileSuggestionActions.classList.toggle('is-single', single);
+  if (hasSuggestion) els.mobileSuggestionOther.textContent = 'Otra idea';
+  else els.mobileSuggestionOther.textContent = reviewing ? 'Analizar esta posición' : 'Pedir pista';
   if (!hasSuggestion) {
     state.mobileDetailOpen = false;
     els.mobileSuggestion.dataset.state = 'idle';
     els.mobileSuggestion.setAttribute('aria-busy', 'false');
-    els.mobileSuggestionSan.textContent = '¿Qué se podía jugar aquí?';
+    els.mobileSuggestionSan.textContent = reviewing ? '¿Qué se podía jugar aquí?' : '¿Te atascas?';
     els.mobileSuggestionTag.hidden = true;
     els.mobileSuggestionDetailToggle.hidden = true;
     els.mobileSuggestionDetail.hidden = true;
@@ -1087,10 +1184,12 @@ function resetMoveFeedback() {
 }
 
 function renderMoveEntry(view = getView()) {
-  const locked = !view.live || view.game.isGameOver();
+  const locked = !canMoveNow(view);
   els.moveInput.disabled = locked;
   els.moveEntrySubmit.disabled = locked;
-  if (locked) {
+  if (locked && view.live && !view.game.isGameOver()) {
+    els.moveInput.placeholder = 'Espera al rival…';
+  } else if (locked) {
     els.moveInput.placeholder = view.live ? 'La partida terminó' : 'Vuelve al presente para anotar';
   } else if (view.game.turn() === state.playerColor) {
     els.moveInput.placeholder = 'e4, Cf3, e2e4…';
@@ -1101,6 +1200,7 @@ function renderMoveEntry(view = getView()) {
 
 function renderAll() {
   const view = getView();
+  renderRivalPickers();
   renderSidePicker();
   renderStatus(view);
   renderBoard(view);
@@ -1153,7 +1253,9 @@ function executeHumanMove(input) {
 
   renderAll();
   const nextColor = state.game.turn();
-  announce(
+  if (hasRival()) {
+    announce(nextColor === state.playerColor ? `El rival juega ${move.san}. Es tu turno.` : `Juegas ${move.san}. El rival piensa.`);
+  } else announce(
     nextColor === state.playerColor
       ? `Marcas ${move.san}. Es tu turno.`
       : `Marcas ${move.san}. Es el turno de las ${sideName(nextColor)}.`,
@@ -1215,6 +1317,12 @@ function submitMoveEntry(event) {
     return;
   }
 
+  if (hasRival() && tokens.length > 1) {
+    setMoveFeedback('Contra la app, escribe sólo tu jugada.', 'error');
+    els.moveInput.focus();
+    return;
+  }
+
   // Validamos toda la secuencia antes de tocar la partida: si una jugada no
   // encaja, no se anota a medias.
   const probe = new Chess(view.game.fen());
@@ -1234,6 +1342,7 @@ function submitMoveEntry(event) {
     probe.move(resolved.move);
   }
 
+  state.refocusEntry = hasRival();
   applyMoveSequence(inputs);
   els.moveInput.value = '';
   const lastSan = resolvedMoves[resolvedMoves.length - 1].san;
@@ -1272,7 +1381,7 @@ function handleSquareClick(square) {
   }
 
   const view = getView();
-  if (view.game.isGameOver()) return;
+  if (!canMoveNow(view)) return;
 
   if (state.selected) {
     if (state.selected === square) {
@@ -1451,6 +1560,7 @@ function requestSuggestion(cycle = false) {
 }
 
 function resetNewGame(startFen = START_FEN) {
+  state.rivalReq = null;
   state.suggestReq = null;
   state.suggestion = null;
   state.triedIdeas = [];
@@ -1477,6 +1587,11 @@ function startNewGameAs(color, startFen = START_FEN) {
   resetNewGame(startFen);
 
   const rivalMoves = state.game.turn() !== state.playerColor;
+  if (hasRival()) {
+    announce(`Nueva partida contra la app, nivel ${RIVAL_NAMES[state.rival]}. Juegas con ${sideName(state.playerColor)}.`);
+    showToast(`Contra la app · ${RIVAL_NAMES[state.rival]}. Juegas con ${sideName(state.playerColor)}.`);
+    return;
+  }
   announce(
     rivalMoves
       ? `Nueva partida. Juegas con ${sideName(state.playerColor)}. Anota la jugada del rival.`
@@ -1492,6 +1607,8 @@ function startNewGameAs(color, startFen = START_FEN) {
 function openSideDialog(mode) {
   if (mode !== 'initial' && mode !== 'new') return;
   state.sideDialogMode = mode;
+  state.pendingRival = state.rival;
+  renderRivalPickers();
   els.sideDialogEyebrow.textContent = mode === 'initial' ? 'Antes de empezar' : 'Nueva partida';
   els.sideDialogCancel.hidden = mode === 'initial';
   if (!els.sideDialog.open) els.sideDialog.showModal();
@@ -1507,6 +1624,7 @@ function closeSideDialog() {
 function chooseSideFromDialog(color) {
   if (color !== 'w' && color !== 'b') return;
   closeSideDialog();
+  applyPendingRival();
   startNewGameAs(color);
 }
 
@@ -1529,19 +1647,78 @@ function setPlayerColor(color) {
 }
 
 /**
- * Calcula una sugerencia en cuanto pasa a ser el turno del jugador. No hace
+ * Siguiente paso automático. Contra la app, mueve el rival si le toca. En la
+ * réplica, calcula una sugerencia en cuanto es el turno del jugador; no hace
  * nada si ya hay una idea visible, si se está pensando o si es turno rival.
  */
 function maybeAutoSuggest() {
   const view = getView();
+  if (hasRival()) {
+    if (view.live && !view.game.isGameOver() && view.game.turn() !== state.playerColor) requestRivalMove(view);
+    return;
+  }
   if (!view.live || state.suggestion || state.suggestReq || state.promotion) return;
   if (!canSuggest(view)) return;
   requestSuggestion(false);
 }
 
+/** Pide al motor la jugada del rival y la anota. */
+function requestRivalMove(view) {
+  if (state.rivalReq) return;
+  const request = {
+    type: 'rival',
+    level: state.rival,
+    fen: view.fen,
+    startFen: state.startFen,
+    moves: state.history.map((record) => record.uci),
+    timeMs: RIVAL_TIME_MS,
+  };
+  state.rivalReq = request;
+  const pause = new Promise((resolve) => setTimeout(resolve, RIVAL_MIN_DELAY_MS));
+  Promise.all([engineRequest(request).catch(() => fallbackAnalysis(request)), pause]).then(([result]) => {
+    // Se deshizo, se cambió de partida o se está revisando: ya no vale.
+    if (state.rivalReq !== request) return;
+    state.rivalReq = null;
+    if (!result?.uci) throw new Error('sin jugada');
+    executeHumanMove(engineResultToInput(result));
+    if (state.refocusEntry) els.moveInput.focus();
+    state.refocusEntry = false;
+  }).catch((error) => {
+    if (state.rivalReq === request) state.rivalReq = null;
+    console.error('El rival no pudo mover.', error);
+    showToast('El rival no pudo mover. Deshaz tu jugada e inténtalo de nuevo.');
+  });
+}
+
+/** Cambia de rival sin tocar la partida. */
+function setRival(value) {
+  if (!RIVALS.includes(value) || value === state.rival) return;
+  state.rival = value;
+  writeRivalPreference(value);
+  state.rivalReq = null;
+  state.suggestReq = null;
+  state.suggestion = null;
+  state.triedIdeas = [];
+  state.promotion = null;
+  els.promotionOverlay.hidden = true;
+  clearSelection();
+  saveCurrentGame();
+  renderAll();
+  maybeAutoSuggest();
+}
+
+/** Las partidas nuevas estrenan el rival elegido en su diálogo. */
+function applyPendingRival() {
+  state.rival = state.pendingRival;
+  writeRivalPreference(state.rival);
+}
+
 function undoMove() {
   // En la vista histórica no se deshace: borraría una jugada que no se ve.
-  if (state.history.length === 0 || state.reviewIndex !== null) return;
+  const count = pliesToUndo();
+  if (count === 0 || state.reviewIndex !== null) return;
+
+  state.rivalReq = null;
 
   state.suggestReq = null;
   state.suggestion = null;
@@ -1552,10 +1729,11 @@ function undoMove() {
   els.moveInput.value = '';
   resetMoveFeedback();
 
-  // En una réplica se deshace una sola jugada: puede ser la del rival o la tuya.
   // Se usa el undo de chess.js para no perder el recuento de repeticiones.
-  state.history.pop();
-  state.game.undo();
+  for (let i = 0; i < count; i++) {
+    state.history.pop();
+    state.game.undo();
+  }
   state.reviewIndex = null;
   state.historyRenderedCount = -1;
   saveCurrentGame();
@@ -1573,6 +1751,8 @@ function setReview(ply) {
     returnToLive();
     return;
   }
+  // Al volver al presente se le pide otra vez la jugada al rival.
+  state.rivalReq = null;
   state.suggestReq = null;
   state.suggestion = null;
   state.triedIdeas = [];
@@ -1704,6 +1884,9 @@ function openSetup(canvas, box, reading) {
     context.drawImage(canvas, (width - canvas.width * fit) / 2, (height - canvas.height * fit) / 2, canvas.width * fit, canvas.height * fit);
   }
   els.toast.classList.remove('is-visible');
+  // Si se venía del diálogo de partida nueva, se respeta el rival ya elegido.
+  if (!els.sideDialog.open && !els.setupDialog.open) state.pendingRival = state.rival;
+  renderRivalPickers();
   closeSideDialog();
   if (!els.setupDialog.open) els.setupDialog.showModal();
   els.setupDialog.focus();
@@ -1776,6 +1959,7 @@ function startFromSetup() {
   if (gameInProgress() && !window.confirm('¿Empezar desde esta posición? Se perderá la partida actual.')) return;
   state.needsSide = false;
   els.setupDialog.close();
+  applyPendingRival();
   startNewGameAs(player, result.fen);
 }
 
@@ -1851,7 +2035,7 @@ function handleDragStart(event) {
   const square = squareEl.dataset.square;
   if (!square) return;
   const view = getView();
-  if (view.game.isGameOver()) {
+  if (!canMoveNow(view)) {
     event.preventDefault();
     return;
   }
@@ -1948,6 +2132,16 @@ function wireEvents() {
     els.settingsDialog.focus();
   });
   els.settingsClose.addEventListener('click', () => els.settingsDialog.close());
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest?.('[data-rival]');
+    if (!button) return;
+    if (button.parentElement.id === 'live-rival') {
+      setRival(button.dataset.rival);
+      return;
+    }
+    state.pendingRival = button.dataset.rival;
+    renderRivalPickers();
+  });
   els.prevBtn.addEventListener('click', () => stepReview(-1));
   els.nextBtn.addEventListener('click', () => stepReview(1));
   els.entryToggle.addEventListener('click', () => {
@@ -2065,10 +2259,12 @@ function installTestHook() {
   window.__ataque = {
     getFen: () => state.game.fen(),
     getHistory: () => state.history.map(({ san, uci }) => ({ san, uci })),
+    getRival: () => state.rival,
     getPlayerColor: () => state.playerColor,
     getSuggestion: () => (state.suggestion ? { ...state.suggestion } : null),
     setPosition(fen) {
       const game = new Chess(fen);
+      state.rivalReq = null;
       state.suggestReq = null;
       state.suggestion = null;
       state.triedIdeas = [];
