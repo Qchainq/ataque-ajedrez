@@ -32,7 +32,7 @@ Contra la app no hay sugerencias automáticas: pide una pista cuando la necesite
 
 Si la partida ya está avanzada, pulsa **Desde imagen** y elige una captura del tablero. La app reconoce las piezas, marca en naranja las que no tiene claras y te deja corregirlas antes de empezar. La imagen se procesa en tu dispositivo: no se envía a ningún sitio.
 
-- Funciona con capturas de tableros digitales vistos de frente. No reconoce fotos de tableros físicos.
+- Funciona con capturas de tableros digitales vistos de frente. Conoce las piezas clásicas de Chess.com y las más comunes de Lichess; con otros diseños puede fallar más. No reconoce fotos de tableros físicos.
 - Una imagen no dice a quién le toca, si aún se puede enrocar ni si hay captura al paso: confirma el turno y los enroques en esa pantalla.
 
 ## Desarrollo

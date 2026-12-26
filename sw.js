@@ -1,5 +1,5 @@
 /* Ataque · caché sin conexión para la app instalada en el iPhone. */
-const VERSION = 'cf1c78a7d4d4';
+const VERSION = '2e81713e3b9d';
 const CACHE = `ataque-${VERSION}`;
 const scope = self.registration.scope;
 const url = (path) => new URL(path, scope).href;

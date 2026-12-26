@@ -5,7 +5,8 @@ import { findBestMove } from './engine.js';
 import { describeSuggestion, engineSquareToAlgebraic, promotionToChar } from './coach.js';
 import { checkSetup, guessBottom, possibleCastling, sideInCheck } from './setup.js';
 import { fallbackRivalMove, RIVAL_NAMES, RIVALS } from './rival.js';
-import { findBoard, makeTemplate, readBoard } from './vision.js';
+import { PIECE_STYLES } from './piece-styles.js';
+import { findBoard, makeTemplate, readBoard, templateFromMask } from './vision.js';
 import {
   describeEntryError,
   detectNotation,
@@ -1822,7 +1823,12 @@ function pieceTemplates() {
   templatesPromise ||= Promise.all(Object.entries(PIECE_SVGS).map(async ([code, svg]) => {
     const image = await loadImage(`data:image/svg+xml,${encodeURIComponent(svg)}`);
     return makeTemplate(code[1].toLowerCase(), drawToCanvas(image, 96, 96).pixels);
-  })).then((templates) => templates.filter(Boolean));
+  })).then((own) => [
+    own.filter(Boolean),
+    ...Object.values(PIECE_STYLES).map((masks) => (
+      Object.entries(masks).map(([role, mask]) => templateFromMask(role, mask))
+    )),
+  ]);
   return templatesPromise;
 }
 

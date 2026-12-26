@@ -191,9 +191,27 @@ export function sampleCell(image, x, y, size) {
   return out;
 }
 
-/** Separa la pieza del fondo. Devuelve su silueta normalizada o null. */
-export function analyzeCell(pixels) {
-  const total = CELL * CELL;
+const colorDistance = (pixels, i, color) => Math.abs(pixels[i * 3] - color[0]) +
+  Math.abs(pixels[i * 3 + 1] - color[1]) + Math.abs(pixels[i * 3 + 2] - color[2]);
+
+/**
+ * Cuánto puede variar el fondo sin dejar de serlo. En un tablero liso es poco,
+ * y así una pieza blanca no se confunde con una casilla color crema; en uno con
+ * vetas o muy comprimido hace falta más margen.
+ */
+function backgroundTolerance(pixels, background) {
+  const spread = [];
+  for (let i = 0; i < CELL; i++) {
+    for (const j of [CELL * 2 + i, CELL * (CELL - 3) + i, CELL * i + 2, CELL * i + CELL - 3]) {
+      spread.push(colorDistance(pixels, j, background));
+    }
+  }
+  spread.sort((a, b) => a - b);
+  return Math.max(28, Math.min(66, 20 + 3 * spread[Math.floor(spread.length * 0.7)]));
+}
+
+/** Color de la casilla, medido en un anillo junto al borde. */
+function cellBackground(pixels) {
   const ring = [[], [], []];
   for (let i = 0; i < CELL; i++) {
     for (const [col, row] of [[i, 2], [i, CELL - 3], [2, i], [CELL - 3, i]]) {
@@ -201,11 +219,45 @@ export function analyzeCell(pixels) {
       for (let c = 0; c < 3; c++) ring[c].push(pixels[o + c]);
     }
   }
-  const background = ring.map(median);
+  return ring.map(median);
+}
+
+/**
+ * ¿Es parte de una coordenada (a-h, 1-8)? Van en las esquinas, pintadas con el
+ * color de las casillas contrarias, y a veces tocan la base de la pieza.
+ */
+function isCoordinate(pixels, i, background, { color: opposite, letters, digits }) {
+  const col = i % CELL;
+  const row = (i - col) / CELL;
+  if (col >= CELL * 0.18 && col < CELL * 0.82) return false;
+  if (!(letters && row >= CELL * 0.73) && !(digits && row < CELL * 0.27)) return false;
+  // Los bordes suavizados de la letra mezclan los dos colores.
+  let along = 0;
+  let length = 0;
+  for (let c = 0; c < 3; c++) {
+    const span = opposite[c] - background[c];
+    along += (pixels[i * 3 + c] - background[c]) * span;
+    length += span * span;
+  }
+  const mix = length ? Math.max(0, Math.min(1, along / length)) : 0;
+  let distance = 0;
+  for (let c = 0; c < 3; c++) {
+    distance += Math.abs(pixels[i * 3 + c] - background[c] - mix * (opposite[c] - background[c]));
+  }
+  return distance < 30;
+}
+
+/**
+ * Separa la pieza del fondo. Devuelve su silueta normalizada o null. `marks`
+ * dice qué coordenadas puede llevar la casilla y de qué color.
+ */
+export function analyzeCell(pixels, marks = null) {
+  const total = CELL * CELL;
+  const background = cellBackground(pixels);
+  const tolerance = backgroundTolerance(pixels, background);
   const isBackground = (i) => {
-    const o = i * 3;
-    return Math.abs(pixels[o] - background[0]) + Math.abs(pixels[o + 1] - background[1]) +
-      Math.abs(pixels[o + 2] - background[2]) < 66;
+    if (marks && isCoordinate(pixels, i, background, marks)) return true;
+    return colorDistance(pixels, i, background) < tolerance;
   };
 
   // El fondo es lo que se alcanza desde el borde: así el interior de una pieza
@@ -218,11 +270,13 @@ export function analyzeCell(pixels) {
       stack.push(i);
     }
   };
+  // El borde mezcla el color de la casilla vecina: siempre cuenta como fondo.
   for (let i = 0; i < CELL; i++) {
-    push(i);
-    push((CELL - 1) * CELL + i);
-    push(i * CELL);
-    push(i * CELL + CELL - 1);
+    for (const j of [i, (CELL - 1) * CELL + i, i * CELL, i * CELL + CELL - 1]) {
+      if (outside[j]) continue;
+      outside[j] = 1;
+      stack.push(j);
+    }
   }
   while (stack.length) {
     const i = stack.pop();
@@ -265,7 +319,7 @@ export function analyzeCell(pixels) {
   let right = -1;
   let top = CELL;
   let bottom = -1;
-  const tones = [];
+  let area = 0;
   for (let i = 0; i < total; i++) {
     if (!keep.has(label[i])) continue;
     const col = i % CELL;
@@ -274,13 +328,13 @@ export function analyzeCell(pixels) {
     if (col > right) right = col;
     if (row < top) top = row;
     if (row > bottom) bottom = row;
-    tones.push(luminance(pixels[i * 3], pixels[i * 3 + 1], pixels[i * 3 + 2]));
+    area++;
   }
   const width = right - left + 1;
   const height = bottom - top + 1;
   // Los puntos de «jugada legal» son bajitos; una mancha que llena la casilla
   // no es una pieza.
-  if (height < CELL * 0.42 || width < CELL * 0.2 || tones.length > width * height * 0.93) {
+  if (height < CELL * 0.42 || width < CELL * 0.2 || area > width * height * 0.93) {
     return { background, piece: null };
   }
 
@@ -294,7 +348,37 @@ export function analyzeCell(pixels) {
       if (x >= 0 && x < CELL && y < CELL && keep.has(label[y * CELL + x])) shape[row * SHAPE_W + col] = 1;
     }
   }
-  return { background, piece: { shape, tone: tones.reduce((sum, tone) => sum + tone, 0) / tones.length, height: height / CELL, aspect: width / height } };
+  return { background, piece: { shape, tone: fillTone(pixels, (i) => keep.has(label[i])), height: height / CELL, aspect: width / height } };
+}
+
+/**
+ * Tono del relleno de la pieza. Las zonas lisas pesan mucho más que las líneas:
+ * si no, una pieza blanca de contorno grueso parece oscura.
+ */
+function fillTone(pixels, isPiece) {
+  const gray = new Float32Array(CELL * CELL);
+  for (let i = 0; i < gray.length; i++) gray[i] = luminance(pixels[i * 3], pixels[i * 3 + 1], pixels[i * 3 + 2]);
+  let sum = 0;
+  let weights = 0;
+  for (let row = 0; row < CELL; row++) {
+    for (let col = 0; col < CELL; col++) {
+      if (!isPiece(row * CELL + col)) continue;
+      let low = 255;
+      let high = 0;
+      for (let y = Math.max(0, row - 1); y <= Math.min(CELL - 1, row + 1); y++) {
+        for (let x = Math.max(0, col - 1); x <= Math.min(CELL - 1, col + 1); x++) {
+          const i = y * CELL + x;
+          if (!isPiece(i)) continue;
+          if (gray[i] < low) low = gray[i];
+          if (gray[i] > high) high = gray[i];
+        }
+      }
+      const weight = 1 / (high - low + 10) ** 2;
+      sum += gray[row * CELL + col] * weight;
+      weights += weight;
+    }
+  }
+  return sum / weights;
 }
 
 function mirrored(shape) {
@@ -321,6 +405,34 @@ export function makeTemplate(role, image) {
   return piece ? { role, shape: piece.shape, flipped: mirrored(piece.shape) } : null;
 }
 
+/** Referencia guardada como silueta: un bit por punto, en base64. */
+export function templateFromMask(role, mask) {
+  const bytes = atob(mask);
+  const shape = new Uint8Array(SHAPE_W * SHAPE_H);
+  for (let i = 0; i < shape.length; i++) shape[i] = (bytes.charCodeAt(i >> 3) >> (7 - (i & 7))) & 1;
+  return { role, shape, flipped: mirrored(shape) };
+}
+
+/**
+ * El juego de piezas que mejor encaja con todo el tablero. Se elige uno y no se
+ * mezclan: el alfil de un estilo puede parecerse al peón de otro. El primero es
+ * el general; los demás son concretos y sólo valen si encajan de verdad.
+ */
+const STYLE_FIT = 0.87;
+// Por debajo de esto puede ser un juego parecido: se avisa de lo dudoso.
+const STYLE_SURE = 0.92;
+
+function chooseStyle(pieces, styles) {
+  const fits = styles.map((templates) => (
+    pieces.reduce((sum, piece) => sum + Math.max(...Object.values(roleScores(piece, templates))), 0) / pieces.length
+  ));
+  let best = 0;
+  for (let i = 1; i < styles.length; i++) {
+    if (fits[i] > STYLE_FIT && fits[i] > fits[best]) best = i;
+  }
+  return { templates: styles[best], known: best > 0, certain: best > 0 && fits[best] > STYLE_SURE };
+}
+
 function roleScores(piece, templates) {
   const scores = {};
   for (const role of ROLES) scores[role] = 0;
@@ -334,7 +446,7 @@ function roleScores(piece, templates) {
   return scores;
 }
 
-/** Corte entre piezas claras y oscuras: el que mejor separa dos grupos. */
+/** Corte entre claras y oscuras: separa dos grupos y cae en un hueco amplio. */
 function toneThreshold(tones) {
   const sorted = [...tones].sort((a, b) => a - b);
   const total = sorted.reduce((sum, tone) => sum + tone, 0);
@@ -344,7 +456,7 @@ function toneThreshold(tones) {
   for (let i = 1; i < sorted.length; i++) {
     below += sorted[i - 1];
     const distance = (total - below) / (sorted.length - i) - below / i;
-    const spread = distance * distance * i * (sorted.length - i);
+    const spread = distance * distance * i * (sorted.length - i) * (sorted[i] - sorted[i - 1]);
     if (distance > 40 && spread > best) {
       best = spread;
       cut = (sorted[i - 1] + sorted[i]) / 2;
@@ -355,19 +467,30 @@ function toneThreshold(tones) {
 
 /**
  * Lee las 64 casillas, de arriba a la izquierda a abajo a la derecha tal como
- * se ven. Cada una es null o { color, role, sure }.
+ * se ven. Cada una es null o { color, role, sure }. `styles` es una lista de
+ * juegos de piezas; cada juego, una lista de referencias.
  */
-export function readBoard(image, box, templates) {
+export function readBoard(image, box, styles) {
   const size = box.size / 8;
   const cells = [];
   for (let i = 0; i < 64; i++) {
-    const { background, piece } = analyzeCell(
-      sampleCell(image, box.x + (i % 8) * size, box.y + (i >> 3) * size, size),
-    );
-    cells.push({ index: i, background, piece });
+    const pixels = sampleCell(image, box.x + (i % 8) * size, box.y + (i >> 3) * size, size);
+    cells.push({ index: i, parity: ((i >> 3) + (i & 7)) % 2, pixels, background: cellBackground(pixels) });
+  }
+  const usual = usualBackgrounds(cells);
+  for (const cell of cells) {
+    // Las letras van en la fila de abajo; los números, en una columna lateral.
+    const letters = cell.index >= 56;
+    const digits = cell.index % 8 === 0 || cell.index % 8 === 7;
+    const marks = letters || digits ? { color: usual[1 - cell.parity], letters, digits } : null;
+    cell.piece = analyzeCell(cell.pixels, marks).piece;
   }
   const occupied = cells.filter((cell) => cell.piece);
+  const { templates, known, certain } = chooseStyle(occupied.map((cell) => cell.piece), styles);
   const cut = toneThreshold(occupied.map((cell) => cell.piece.tone));
+
+  const toneOf = (light) => median(occupied.map((cell) => cell.piece.tone).filter((tone) => tone > cut === light));
+  const contrast = toneOf(true) - toneOf(false);
 
   // Dos piezas iguales tienen la misma silueta: se deciden juntas, y el rey se
   // reserva para una sola pieza de cada color.
@@ -402,12 +525,15 @@ export function readBoard(image, box, templates) {
     const taken = new Set();
     for (const group of [...mine].sort((a, b) => b.scores[b.role] - a.scores[a.role])) {
       const twin = mine.find((other) => other.settled && other.role === group.role);
-      const likeness = twin ? shapeSimilarity(twin.cells[0].piece.shape, group.cells[0].piece.shape) : 1;
-      if (likeness < 0.85) {
+      // Si encaja de lleno con su referencia, no hay nada que corregir.
+      const clear = group.scores[group.role] > STYLE_FIT;
+      const likeness = twin && !clear ? shapeSimilarity(twin.cells[0].piece.shape, group.cells[0].piece.shape) : 1;
+      // Con un juego conocido manda su silueta: no se busca otro nombre.
+      if (likeness < 0.85 && !known) {
         const free = others.filter((role) => !taken.has(role) && !mine.some((other) => other.role === role) && group.scores[role] > 0.5);
         if (free.length > 0) group.role = bestRole(group, free);
       }
-      if (likeness < 0.9) group.doubtful = true;
+      if (likeness < 0.9 && !certain) group.doubtful = true;
       group.settled = true;
       taken.add(group.role);
     }
@@ -418,21 +544,29 @@ export function readBoard(image, box, templates) {
     const rest = ROLES.filter((role) => role !== group.role).map((role) => group.scores[role]);
     const own = group.scores[group.role];
     const sure = !group.doubtful && own > 0.72 && own - Math.max(...rest) > 0.04;
-    for (const cell of group.cells) squares[cell.index] = { color: group.color, role: group.role, sure };
+    for (const cell of group.cells) {
+      // Un tono cercano al corte puede ser del otro color.
+      const clearColor = Math.abs(cell.piece.tone - cut) > contrast * 0.25;
+      squares[cell.index] = { color: group.color, role: group.role, sure: sure && clearColor };
+    }
   }
-  return { squares, lastMove: findLastMove(cells, squares) };
+  return { squares, lastMove: findLastMove(cells, squares, usual) };
+}
+
+/** Color habitual de las casillas claras y de las oscuras. */
+function usualBackgrounds(cells) {
+  return [0, 1].map((parity) => {
+    const same = cells.filter((cell) => cell.parity === parity);
+    return [0, 1, 2].map((c) => median(same.map((cell) => cell.background[c])));
+  });
 }
 
 /** Las dos casillas resaltadas de la última jugada, si se distinguen. */
-function findLastMove(cells, squares) {
+function findLastMove(cells, squares, usual) {
   const odd = [];
-  for (const parity of [0, 1]) {
-    const same = cells.filter((cell) => ((cell.index >> 3) + (cell.index & 7)) % 2 === parity);
-    const usual = [0, 1, 2].map((c) => median(same.map((cell) => cell.background[c])));
-    for (const cell of same) {
-      const distance = cell.background.reduce((sum, value, c) => sum + Math.abs(value - usual[c]), 0);
-      if (distance > 40) odd.push(cell.index);
-    }
+  for (const cell of cells) {
+    const distance = cell.background.reduce((sum, value, c) => sum + Math.abs(value - usual[cell.parity][c]), 0);
+    if (distance > 40) odd.push(cell.index);
   }
   if (odd.length !== 2) return null;
   const [from, to] = squares[odd[0]] ? [odd[1], odd[0]] : odd;
