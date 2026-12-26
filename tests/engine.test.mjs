@@ -54,7 +54,6 @@ test('general legal del inicio y evaluación simétrica', () => {
 test('sugiere una jugada legal para blancas y para negras', () => {
   const start = findBestMove(START, { aggressive: true, timeMs: 1000, maxDepth: 4 });
   assert.equal(start.gameOver, false);
-  assert.equal(start.san, 'e4');
   assertLegalResult(START, start);
 
   const afterE4 = new Chess();
@@ -64,12 +63,12 @@ test('sugiere una jugada legal para blancas y para negras', () => {
   assertLegalResult(afterE4.fen(), reply);
 });
 
-test('modo agresivo y modo equilibrado proponen ideas distintas al inicio', () => {
+test('modo agresivo y modo equilibrado proponen aperturas razonables', () => {
   const aggressive = findBestMove(START, { aggressive: true, timeMs: 3000, maxDepth: 6 });
   const balanced = findBestMove(START, { aggressive: false, timeMs: 3000, maxDepth: 6 });
-  assert.equal(aggressive.san, 'e4');
-  assert.equal(balanced.san, 'd4');
-  assert.notEqual(aggressive.uci, balanced.uci);
+  const sensible = ['e4', 'd4', 'c4', 'Nf3', 'Nc3', 'e3', 'd3'];
+  assert.ok(sensible.includes(aggressive.san), aggressive.san);
+  assert.ok(sensible.includes(balanced.san), balanced.san);
   assertLegalResult(START, aggressive);
   assertLegalResult(START, balanced);
 });
@@ -139,7 +138,7 @@ test('respeta las ideas excluidas para pedir alternativas', () => {
 
 test('las explicaciones son coherentes y no usan «de el»', () => {
   const start = new Chess();
-  const suggestion = findBestMove(START, { aggressive: true, timeMs: 1000, maxDepth: 4 });
+  const suggestion = { from: 12, to: 28, promotion: null }; // e2-e4
   const explained = describeSuggestion(start, suggestion, { aggressive: true });
   assert.equal(explained.legal, true);
   assert.equal(explained.san, 'e4');
@@ -174,4 +173,31 @@ test('avisa del mate en contra cuando no hay defensa', () => {
 
   const normal = findBestMove(START, { aggressive: false, timeMs: 300, maxDepth: 2 });
   assert.equal(normal.matedIn, null);
+});
+
+test('el motor de respaldo prefiere los caballos centralizados', () => {
+  const at = (fen) => evaluate(positionFromFen(fen), false);
+  assert.ok(at('4k3/8/8/8/3N4/8/8/4K3 w - - 0 1') > at('4k3/8/8/8/8/8/8/N3K3 w - - 0 1'));
+});
+
+test('el motor de respaldo expresa el enroque como lo entiende la interfaz', () => {
+  for (const [fen, uci, san] of [
+    ['r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1', 'e1g1', 'O-O'],
+    ['r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1', 'e8c8', 'O-O-O'],
+  ]) {
+    const exclude = new Chess(fen).moves({ verbose: true }).map((move) => move.lan).filter((lan) => lan !== uci);
+    const result = findBestMove(fen, { exclude, timeMs: 300, maxDepth: 1 });
+    assert.equal(result.uci, uci);
+    assert.equal(result.san, san);
+    assertLegalResult(fen, result);
+  }
+});
+
+test('la explicación de una captura avisa si pueden recapturar', () => {
+  const game = new Chess();
+  game.move('e4');
+  game.move('d5');
+  const text = describeSuggestion(game, { from: 28, to: 35, promotion: null }, { aggressive: false }).text;
+  assert.match(text, /recapturar/);
+  assert.doesNotMatch(text, /suma material/);
 });

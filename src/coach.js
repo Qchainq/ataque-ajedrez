@@ -87,6 +87,8 @@ export function describeSuggestion(before, suggestion, { aggressive = true } = {
   const movingPiece = PIECE_ARTICLES[move.piece] || 'la pieza';
   const capturedPiece = move.captured ? PIECE_ARTICLES[move.captured] : null;
 
+  const canRecapture = Boolean(capturedPiece) && after.moves({ verbose: true }).some((reply) => reply.to === move.to);
+
   let tag = 'Sugerencia';
   let text = '';
 
@@ -95,14 +97,14 @@ export function describeSuggestion(before, suggestion, { aggressive = true } = {
     text = 'La partida queda decidida: no hay defensa posible.';
   } else if (isPromotion) {
     tag = 'Coronación';
-    text = `Corona el peón y convierte la ventaja en una pieza mayor${givesCheck ? ', con jaque' : ''}.`;
+    text = `Corona el peón en ${PIECE_NAMES[move.promotion]}${givesCheck ? ', con jaque' : ''}.`;
   } else if (capturedPiece) {
     if (aggressive) {
       tag = 'Captura';
-      text = `Captura ${capturedPiece}${givesCheck ? ' con jaque' : ''} y mantiene la iniciativa.`;
+      text = `Captura ${capturedPiece}${givesCheck ? ' con jaque' : ''}${canRecapture ? '. El rival puede recapturar' : ' y mantiene la iniciativa'}.`;
     } else {
       tag = 'Táctica';
-      text = `Se lleva ${capturedPiece}${givesCheck ? ' con jaque' : ''} y suma material.`;
+      text = `Se lleva ${capturedPiece}${givesCheck ? ' con jaque' : ''}${canRecapture ? '. El rival puede recapturar' : ' y suma material'}.`;
     }
   } else if (givesCheck) {
     tag = 'Jaque';
@@ -152,7 +154,7 @@ export function describeSuggestion(before, suggestion, { aggressive = true } = {
     tag = centralPawn ? 'Centro' : 'Posición';
     text = centralPawn
       ? 'Ocupa el centro con el peón y gana espacio.'
-      : `Mejora la posición ${DE_PIECE[move.piece]} y mantiene el equilibrio.`;
+      : `Mejora la posición ${DE_PIECE[move.piece]}.`;
   }
 
   return { tag, text, legal: true, san };

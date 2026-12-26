@@ -109,7 +109,7 @@ test('instalable en iPhone y operativa sin conexión', { skip: !executablePath ?
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 15000 });
     await page.waitForSelector('#side-dialog[open]', { timeout: 15000 });
     await page.click('[data-choice="w"]');
-    await page.waitForSelector('.suggestion-result', { timeout: 30000 });
+    await page.waitForSelector('.suggestion-result', { state: 'attached', timeout: 30000 });
     const suggestion = await page.evaluate(() => window.__ataque.getSuggestion());
     assert.equal(suggestion.engine, 'stockfish');
     assert.equal(suggestion.san, 'e4');

@@ -46,11 +46,13 @@ self.addEventListener('fetch', (event) => {
       try {
         // Primero la red: así una versión nueva aparece al recargar. Si no
         // hay conexión, se sirve la copia de la app ya guardada en el iPhone.
-        const fresh = await fetch(request);
-        if (fresh.ok) await cache.put(request, fresh.clone());
+        // Con muy mala cobertura no se espera indefinidamente a la red.
+        const fresh = await fetch(request, { signal: AbortSignal.timeout(4000) });
+        const isApp = [url('./'), INDEX].includes(target.origin + target.pathname);
+        if (fresh.ok && isApp) await cache.put(INDEX, fresh.clone());
         return fresh;
       } catch {
-        return (await cache.match(request)) || (await cache.match(INDEX)) || Response.error();
+        return (await cache.match(INDEX)) || Response.error();
       }
     })());
     return;

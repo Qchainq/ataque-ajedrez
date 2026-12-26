@@ -3,8 +3,11 @@ import workerSource from 'virtual:worker-source';
 import PIECE_SVGS from 'virtual:piece-svgs';
 import { findBestMove } from './engine.js';
 import { describeSuggestion, engineSquareToAlgebraic, promotionToChar } from './coach.js';
+import { checkSetup, guessBottom, possibleCastling, sideInCheck } from './setup.js';
+import { findBoard, makeTemplate, readBoard } from './vision.js';
 import {
   describeEntryError,
+  detectNotation,
   extractEntryTokens,
   moveInputFromMove,
   resolveEntryMove,
@@ -103,8 +106,11 @@ function sideName(color) {
 
 const state = {
   game: new Chess(),
+  startFen: START_FEN,
   history: [],
   reviewIndex: null,
+  setup: null,
+  needsSide: false,
   selected: null,
   targets: new Map(),
   suggestion: null,
@@ -159,7 +165,29 @@ const els = {
   suggestionContent: document.getElementById('suggestion-content'),
   suggestBtn: document.getElementById('suggest-btn'),
   suggestBtnLabel: document.getElementById('suggest-btn-label'),
-  suggestionFootnote: document.getElementById('suggestion-footnote'),
+  imageBtn: document.getElementById('image-btn'),
+  imageInput: document.getElementById('image-input'),
+  settingsBtn: document.getElementById('settings-btn'),
+  settingsDialog: document.getElementById('settings-dialog'),
+  settingsClose: document.getElementById('settings-close'),
+  prevBtn: document.getElementById('prev-btn'),
+  nextBtn: document.getElementById('next-btn'),
+  entryToggle: document.getElementById('entry-toggle'),
+  sideDialogImage: document.getElementById('side-dialog-image'),
+  setupDialog: document.getElementById('setup-dialog'),
+  setupTitle: document.getElementById('setup-title'),
+  setupMessage: document.getElementById('setup-message'),
+  setupBoard: document.getElementById('setup-board'),
+  setupPalette: document.getElementById('setup-palette'),
+  setupPhoto: document.getElementById('setup-photo'),
+  setupPlayer: document.getElementById('setup-player'),
+  setupTurn: document.getElementById('setup-turn'),
+  setupBottom: document.getElementById('setup-bottom'),
+  setupCastlingField: document.getElementById('setup-castling-field'),
+  setupCastling: document.getElementById('setup-castling'),
+  setupStart: document.getElementById('setup-start'),
+  setupOther: document.getElementById('setup-other'),
+  setupCancel: document.getElementById('setup-cancel'),
   mobileSuggestion: document.getElementById('mobile-suggestion'),
   mobileSuggestionSan: document.getElementById('mobile-suggestion-san'),
   mobileSuggestionTag: document.getElementById('mobile-suggestion-tag'),
@@ -244,7 +272,8 @@ function engineRequest(payload) {
     const timer = setTimeout(() => {
       pendingRequests.delete(id);
       reject(new Error('timeout'));
-    }, Math.max(8000, (payload.timeMs || 1500) + 11000));
+    // Arranque de Stockfish (6 s), su margen (5 s) y, si falla, el respaldo.
+    }, (payload.timeMs || 1500) * 2 + 14000);
 
     pendingRequests.set(id, { resolve, reject, timer });
     worker.postMessage({ ...payload, id });
@@ -263,7 +292,7 @@ function engineRequest(payload) {
 
 function saveCurrentGame() {
   try {
-    if (state.history.length === 0) {
+    if (!gameInProgress()) {
       window.localStorage.removeItem(GAME_STORAGE_KEY);
       return;
     }
@@ -272,7 +301,7 @@ function saveCurrentGame() {
     ));
     window.localStorage.setItem(
       GAME_STORAGE_KEY,
-      JSON.stringify({ version: 1, side: state.playerColor, moves }),
+      JSON.stringify({ version: 1, side: state.playerColor, startFen: state.startFen, moves }),
     );
   } catch {
     /* Si el almacenamiento está bloqueado, la partida sigue en memoria. */
@@ -289,21 +318,25 @@ function clearSavedGame() {
 
 function restoreSavedGame() {
   let moves;
+  let startFen = START_FEN;
   let savedSide = null;
   try {
     const raw = window.localStorage.getItem(GAME_STORAGE_KEY);
     if (!raw) return false;
     const data = JSON.parse(raw);
-    if (!data || data.version !== 1 || !Array.isArray(data.moves) || data.moves.length === 0) return false;
+    if (!data || data.version !== 1 || !Array.isArray(data.moves)) return false;
+    if (typeof data.startFen === 'string') startFen = data.startFen;
+    if (data.moves.length === 0 && startFen === START_FEN) return false;
     moves = data.moves;
     if (data.side === 'w' || data.side === 'b') savedSide = data.side;
   } catch {
     return false;
   }
 
-  const game = new Chess();
+  let game;
   const history = [];
   try {
+    game = new Chess(startFen);
     for (const saved of moves) {
       if (!saved || typeof saved.from !== 'string' || typeof saved.to !== 'string') throw new Error('Movimiento guardado inválido');
       const input = { from: saved.from, to: saved.to };
@@ -318,6 +351,7 @@ function restoreSavedGame() {
   }
 
   state.game = game;
+  state.startFen = startFen;
   state.history = history;
   state.reviewIndex = null;
   state.historyRenderedCount = -1;
@@ -333,6 +367,16 @@ function restoreSavedGame() {
 /* Utilidades                                                                 */
 /* -------------------------------------------------------------------------- */
 
+/** Hay algo que perder: jugadas anotadas o una posición cargada. */
+function gameInProgress() {
+  return state.history.length > 0 || state.startFen !== START_FEN;
+}
+
+/** 1 si la partida empezó moviendo las negras (posición cargada). */
+function plyOffset() {
+  return state.startFen.split(' ')[1] === 'b' ? 1 : 0;
+}
+
 function currentPly() {
   return state.reviewIndex === null ? state.history.length : state.reviewIndex;
 }
@@ -342,7 +386,7 @@ function getView() {
     return { game: state.game, fen: state.game.fen(), live: true, ply: state.history.length };
   }
   const ply = state.reviewIndex;
-  const fen = ply === 0 ? START_FEN : state.history[ply - 1].fenAfter;
+  const fen = ply === 0 ? state.startFen : state.history[ply - 1].fenAfter;
   return { game: new Chess(fen), fen, live: false, ply };
 }
 
@@ -413,6 +457,8 @@ function clearSelection() {
 }
 
 function showToast(message) {
+  // Un diálogo modal tapa el resto de la página: el aviso va dentro de él.
+  (document.querySelector('dialog[open]') || document.body).append(els.toast);
   els.toast.textContent = message;
   els.toast.classList.add('is-visible');
   clearTimeout(toastTimer);
@@ -444,7 +490,6 @@ function buildBoard() {
       button.dataset.base = isLight ? 'light' : 'dark';
       button.setAttribute('aria-label', square);
       button.dataset.contentKey = '';
-      button.addEventListener('click', () => handleSquareClick(square));
       fragment.appendChild(button);
       squareEls.set(square, button);
     }
@@ -652,11 +697,12 @@ function renderStatus(view = getView()) {
     eyebrow = 'Vista histórica';
     if (view.ply === 0) {
       title = 'La posición inicial.';
-      subtitle = 'Así empezó la partida. Vuelve al presente para continuar.';
+      subtitle = 'Desde aquí empezó la réplica. Vuelve al presente para continuar.';
     } else {
       const last = state.history[view.ply - 1];
-      const moveNumber = Math.ceil(view.ply / 2);
-      const notation = view.ply % 2 === 1 ? `${moveNumber}. ${last.san}` : `${moveNumber}... ${last.san}`;
+      const absolute = view.ply + plyOffset();
+      const moveNumber = Math.ceil(absolute / 2);
+      const notation = absolute % 2 === 1 ? `${moveNumber}. ${last.san}` : `${moveNumber}... ${last.san}`;
       title = `Revisando ${notation}.`;
       subtitle = `La partida sigue en la jugada ${state.history.length}. Vuelve al presente para continuar.`;
     }
@@ -716,10 +762,12 @@ function renderStatus(view = getView()) {
       ? 'Estás en jaque: solo están disponibles las jugadas legales.'
       : 'El rival está en jaque: marca su respuesta en el tablero.';
   } else {
-    els.boardHint.textContent = 'Réplica: anota las jugadas de ambos bandos. Toca una pieza y luego su casilla.';
+    els.boardHint.textContent = 'Toca una pieza y luego su casilla.';
   }
 
   els.undoBtn.disabled = state.history.length === 0 || !view.live;
+  els.prevBtn.disabled = view.ply === 0;
+  els.nextBtn.disabled = view.live;
 }
 
 function targetMark() {
@@ -823,7 +871,7 @@ function renderSuggestion(view = getView()) {
   els.aggressiveToggle.checked = state.aggressive;
   els.aggressiveToggle.disabled = suggesting || Boolean(state.promotion);
   els.aggressiveHelp.textContent = state.aggressive
-    ? 'Ataca y arriesga más por el mate.'
+    ? 'Entre jugadas casi iguales, elige la más atacante.'
     : 'Precisión máxima: la mejor jugada.';
 
   if (view.game.isGameOver()) els.suggestionSide.textContent = 'Final';
@@ -832,7 +880,7 @@ function renderSuggestion(view = getView()) {
   if (suggesting) {
     els.suggestionContent.innerHTML = suggestionThinkingMarkup(
       'Buscando una idea…',
-      state.aggressive ? 'Busco jaque mate: jaques, sacrificios y presión al rey.' : 'Miro en profundidad la mejor jugada de Stockfish.',
+      state.aggressive ? 'Comparo las mejores jugadas y prefiero la que más ataca.' : 'Miro en profundidad la mejor jugada de Stockfish.',
     );
   } else if (showsSuggestion(view)) {
     els.suggestionContent.innerHTML = suggestionResultMarkup(view);
@@ -872,22 +920,6 @@ function renderSuggestion(view = getView()) {
   els.suggestBtn.disabled = suggesting || !canSuggest(view);
   els.suggestBtn.classList.toggle('is-busy', suggesting);
   els.suggestBtn.setAttribute('aria-busy', suggesting ? 'true' : 'false');
-
-  if (showsSuggestion(view)) {
-    els.suggestionFootnote.textContent = view.live
-      ? 'Anótala con «Jugar sugerencia» o mueve la pieza tú.'
-      : 'La flecha señala la idea en la vista histórica.';
-  } else if (suggesting) {
-    els.suggestionFootnote.textContent = state.aggressive
-      ? 'Buscando jaque mate: jaques, sacrificios y presión al rey.'
-      : 'Buscando la mejor jugada de Stockfish.';
-  } else if (view.game.isGameOver()) {
-    els.suggestionFootnote.textContent = 'Reinicia la partida para volver a pedir ideas.';
-  } else if (view.live && view.game.turn() !== state.playerColor) {
-    els.suggestionFootnote.textContent = 'Marca su jugada en el tablero para pedirme una idea.';
-  } else {
-    els.suggestionFootnote.textContent = 'La idea aparecerá marcada con una flecha en el tablero.';
-  }
 }
 
 let mobileSuggestionObserver = null;
@@ -905,8 +937,10 @@ function syncMobileSuggestionSpace() {
 
 function renderMobileSuggestion(view = getView()) {
   const hasSuggestion = showsSuggestion(view);
-  const searching = Boolean(state.suggestReq) && view.live;
-  const active = view.live && !state.promotion && !view.game.isGameOver() && (hasSuggestion || searching);
+  const searching = Boolean(state.suggestReq);
+  // En revisión la barra también está: sirve para pedir la idea de esa posición.
+  const reviewing = !view.live;
+  const active = !state.promotion && !view.game.isGameOver() && (hasSuggestion || searching || reviewing);
 
   els.mobileSuggestion.hidden = !active;
   if (!active) {
@@ -929,6 +963,23 @@ function renderMobileSuggestion(view = getView()) {
     els.mobileSuggestionActions.hidden = true;
     els.mobileSuggestionDetail.hidden = true;
     els.mobileSuggestionDetailToggle.setAttribute('aria-expanded', 'false');
+    syncMobileSuggestionSpace();
+    return;
+  }
+
+  els.mobileSuggestionPlay.hidden = reviewing;
+  els.mobileSuggestionOther.textContent = hasSuggestion ? 'Otra idea' : 'Analizar esta posición';
+  els.mobileSuggestionActions.classList.toggle('is-single', reviewing);
+  if (!hasSuggestion) {
+    state.mobileDetailOpen = false;
+    els.mobileSuggestion.dataset.state = 'idle';
+    els.mobileSuggestion.setAttribute('aria-busy', 'false');
+    els.mobileSuggestionSan.textContent = '¿Qué se podía jugar aquí?';
+    els.mobileSuggestionTag.hidden = true;
+    els.mobileSuggestionDetailToggle.hidden = true;
+    els.mobileSuggestionDetail.hidden = true;
+    els.mobileSuggestionActions.hidden = false;
+    els.mobileSuggestionOther.disabled = !canSuggest(view);
     syncMobileSuggestionSpace();
     return;
   }
@@ -979,16 +1030,17 @@ function renderHistory() {
     html = `
       <div class="move-list-empty">
         <span class="empty-mini-board" aria-hidden="true">${'<span></span>'.repeat(9)}</span>
-        <span><b>Todavía no hay jugadas.</b><br>Mueve una pieza y aquí irá apareciendo la réplica.</span>
+        <span><b>Todavía no hay jugadas.</b><br>Aquí irá apareciendo la partida.</span>
       </div>
     `;
   } else {
-    for (let i = 0; i < state.history.length; i += 2) {
+    const offset = plyOffset();
+    for (let i = -offset; i < state.history.length; i += 2) {
       const white = state.history[i];
       const black = state.history[i + 1];
       html += `
         <div class="move-row">
-          <span class="move-number" aria-hidden="true">${Math.floor(i / 2) + 1}.</span>
+          <span class="move-number" aria-hidden="true">${(i + offset) / 2 + 1}.</span>
           ${historyButton(white, i + 1, current, live)}
           ${historyButton(black, i + 2, current, live)}
         </div>
@@ -996,7 +1048,7 @@ function renderHistory() {
     }
     html += `
       <button class="history-start ${current === 0 ? 'is-current' : ''}" type="button" data-ply="0">
-        ${ICON.start}<span>Posición inicial</span>
+        ${ICON.start}<span>Inicio</span>
       </button>
     `;
   }
@@ -1009,6 +1061,8 @@ function renderHistory() {
   if (live) {
     if (state.historyRenderedCount !== state.history.length) {
       els.moveList.scrollTop = els.moveList.scrollHeight;
+      // En móvil la lista es una tira horizontal.
+      els.moveList.scrollLeft = els.moveList.scrollWidth;
     } else {
       els.moveList.scrollTop = previousScroll;
     }
@@ -1016,6 +1070,7 @@ function renderHistory() {
     const currentEl = els.moveList.querySelector('.is-current');
     if (currentEl) {
       els.moveList.scrollTop = Math.max(0, currentEl.offsetTop - 42);
+      els.moveList.scrollLeft = Math.max(0, currentEl.offsetLeft - els.moveList.clientWidth / 2);
     }
   }
   state.historyRenderedCount = state.history.length;
@@ -1163,10 +1218,11 @@ function submitMoveEntry(event) {
   // Validamos toda la secuencia antes de tocar la partida: si una jugada no
   // encaja, no se anota a medias.
   const probe = new Chess(view.game.fen());
+  const notation = detectNotation(tokens);
   const inputs = [];
   const resolvedMoves = [];
   for (const token of tokens) {
-    const resolved = resolveEntryMove(probe, token);
+    const resolved = resolveEntryMove(probe, token, notation);
     if (resolved.status !== 'ok') {
       setMoveFeedback(describeEntryError(resolved, token), 'error');
       els.moveInput.focus();
@@ -1219,6 +1275,11 @@ function handleSquareClick(square) {
   if (view.game.isGameOver()) return;
 
   if (state.selected) {
+    if (state.selected === square) {
+      clearSelection();
+      renderBoard(view);
+      return;
+    }
     if (state.targets.has(square)) {
       attemptMove(state.selected, square);
       return;
@@ -1268,8 +1329,7 @@ function openPromotion(from, to, moves) {
     .join('');
   els.promotionOptions.innerHTML = inner;
   els.promotionOverlay.hidden = false;
-  renderStatus(getView());
-  renderSuggestion(getView());
+  renderAll();
   const first = els.promotionOptions.querySelector('button');
   if (first) first.focus();
 }
@@ -1279,8 +1339,8 @@ function cancelPromotion() {
   const { from } = state.promotion;
   state.promotion = null;
   els.promotionOverlay.hidden = true;
-  renderStatus(getView());
-  renderSuggestion(getView());
+  renderAll();
+  maybeAutoSuggest();
   const square = squareEls.get(from);
   if (square) square.focus();
 }
@@ -1328,6 +1388,8 @@ function requestSuggestion(cycle = false) {
   engineRequest({
     type: 'suggest',
     fen: request.fen,
+    startFen: state.startFen,
+    moves: state.history.slice(0, view.ply).map((record) => record.uci),
     aggressive: request.aggressive,
     timeMs: SUGGEST_TIME_MS,
     maxDepth: SUGGEST_DEPTH,
@@ -1388,17 +1450,18 @@ function requestSuggestion(cycle = false) {
   });
 }
 
-function resetNewGame() {
+function resetNewGame(startFen = START_FEN) {
   state.suggestReq = null;
   state.suggestion = null;
   state.triedIdeas = [];
   state.promotion = null;
   clearSelection();
-  state.game = new Chess();
+  state.game = new Chess(startFen);
+  state.startFen = startFen;
   state.history = [];
   state.reviewIndex = null;
   state.historyRenderedCount = -1;
-  clearSavedGame();
+  saveCurrentGame();
   els.promotionOverlay.hidden = true;
   els.moveInput.value = '';
   resetMoveFeedback();
@@ -1406,11 +1469,12 @@ function resetNewGame() {
   maybeAutoSuggest();
 }
 
-function startNewGameAs(color) {
+function startNewGameAs(color, startFen = START_FEN) {
+  state.needsSide = false;
   state.playerColor = color;
   writePlayerColorPreference(color);
   layoutBoard();
-  resetNewGame();
+  resetNewGame(startFen);
 
   const rivalMoves = state.game.turn() !== state.playerColor;
   announce(
@@ -1454,12 +1518,13 @@ function newGame() {
 function setPlayerColor(color) {
   if (color !== 'w' && color !== 'b') return;
   if (color === state.playerColor) return;
-  if (state.history.length > 0) {
+  if (gameInProgress()) {
     const accepted = window.confirm(
       `¿Empezar una partida nueva como ${sideName(color)}? Se perderá la partida actual.`,
     );
     if (!accepted) return;
   }
+  els.settingsDialog.close();
   startNewGameAs(color);
 }
 
@@ -1533,6 +1598,235 @@ function returnToLive() {
   state.historyRenderedCount = -1;
   renderAll();
   maybeAutoSuggest();
+}
+
+/** Avanza o retrocede por la partida sin tocarla. */
+function stepReview(delta) {
+  const ply = currentPly() + delta;
+  if (ply < 0 || ply > state.history.length) return;
+  setReview(ply);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Empezar desde una imagen                                                   */
+/* -------------------------------------------------------------------------- */
+
+const PALETTE = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP'];
+const CASTLING_LABELS = { K: 'Blancas, corto', Q: 'Blancas, largo', k: 'Negras, corto', q: 'Negras, largo' };
+const MAX_IMAGE_SIDE = 1600;
+let templatesPromise = null;
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('imagen'));
+    image.src = src;
+  });
+}
+
+function drawToCanvas(image, width, height) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  // El fondo gris evita que un PNG transparente se lea como negro.
+  context.fillStyle = '#88a090';
+  context.fillRect(0, 0, width, height);
+  context.drawImage(image, 0, 0, width, height);
+  return { canvas, pixels: context.getImageData(0, 0, width, height) };
+}
+
+/** Las piezas de la app sirven de referencia para reconocer las de la imagen. */
+function pieceTemplates() {
+  templatesPromise ||= Promise.all(Object.entries(PIECE_SVGS).map(async ([code, svg]) => {
+    const image = await loadImage(`data:image/svg+xml,${encodeURIComponent(svg)}`);
+    return makeTemplate(code[1].toLowerCase(), drawToCanvas(image, 96, 96).pixels);
+  })).then((templates) => templates.filter(Boolean));
+  return templatesPromise;
+}
+
+function pickImage() {
+  els.imageInput.value = '';
+  els.imageInput.click();
+}
+
+async function readImageFile(file) {
+  if (!file) return;
+  showToast('Leyendo la imagen…');
+  const url = URL.createObjectURL(file);
+  try {
+    const image = await loadImage(url);
+    const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
+    const { canvas, pixels } = drawToCanvas(
+      image,
+      Math.max(1, Math.round(image.naturalWidth * scale)),
+      Math.max(1, Math.round(image.naturalHeight * scale)),
+    );
+    const templates = await pieceTemplates();
+    // Un respiro para que el aviso llegue a pintarse antes de calcular.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const box = findBoard(pixels);
+    openSetup(canvas, box, box ? readBoard(pixels, box, templates) : null);
+  } catch (error) {
+    console.warn('No se pudo leer la imagen.', error);
+    showToast('No pude abrir esa imagen. Prueba con una captura en PNG o JPG.');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function openSetup(canvas, box, reading) {
+  const squares = reading?.squares || new Array(64).fill(null);
+  const cells = squares.map((square) => square && `${square.color}${square.role.toUpperCase()}`);
+  const bottom = guessBottom(cells);
+  // Turno: manda el jaque; luego, la última jugada resaltada; si no, tú.
+  const lastMover = reading?.lastMove ? cells[reading.lastMove.to][0] : null;
+  const turn = sideInCheck(cells, bottom) || (lastMover ? (lastMover === 'w' ? 'b' : 'w') : bottom);
+  state.setup = {
+    cells,
+    unsure: new Set(squares.flatMap((square, i) => (square && !square.sure ? [i] : []))),
+    selected: null,
+    bottom,
+    player: bottom,
+    turn,
+    noCastling: new Set(),
+    found: Boolean(box),
+  };
+
+  const context = els.setupPhoto.getContext('2d');
+  const { width, height } = els.setupPhoto;
+  context.clearRect(0, 0, width, height);
+  if (box) {
+    context.drawImage(canvas, box.x, box.y, box.size, box.size, 0, 0, width, height);
+  } else {
+    const fit = Math.min(width / canvas.width, height / canvas.height);
+    context.drawImage(canvas, (width - canvas.width * fit) / 2, (height - canvas.height * fit) / 2, canvas.width * fit, canvas.height * fit);
+  }
+  els.toast.classList.remove('is-visible');
+  closeSideDialog();
+  if (!els.setupDialog.open) els.setupDialog.showModal();
+  els.setupDialog.focus();
+  renderSetup();
+}
+
+function currentSetup() {
+  const { cells, bottom, turn, noCastling } = state.setup;
+  const castling = possibleCastling(cells, bottom).filter((flag) => !noCastling.has(flag));
+  return { cells, bottom, turn, castling };
+}
+
+function setupSquareName(index) {
+  const real = state.setup.bottom === 'w' ? index : 63 - index;
+  return BOARD_ORDER_WHITE[real];
+}
+
+function pieceLabel(code) {
+  const type = code[1].toLowerCase();
+  const feminine = FEMININE_PIECES.has(type);
+  const color = code[0] === 'w' ? (feminine ? 'blanca' : 'blanco') : (feminine ? 'negra' : 'negro');
+  return `${PIECE_NAMES[type]} ${color}`;
+}
+
+function renderSetup() {
+  const { setup } = state;
+  const focused = document.activeElement?.dataset?.cell;
+  els.setupBoard.innerHTML = setup.cells.map((code, i) => {
+    const classes = ['setup-cell', ((i >> 3) + (i & 7)) % 2 === 0 ? 'light' : 'dark'];
+    if (setup.unsure.has(i)) classes.push('is-unsure');
+    if (setup.selected === i) classes.push('is-selected');
+    const label = `${setupSquareName(i)}, ${code ? pieceLabel(code) : 'vacía'}${setup.unsure.has(i) ? ', por revisar' : ''}`;
+    return `<button class="${classes.join(' ')}" type="button" data-cell="${i}" aria-pressed="${setup.selected === i}" aria-label="${label}">${code ? pieceMarkup(code) : ''}</button>`;
+  }).join('');
+  if (focused !== undefined) els.setupBoard.querySelector(`[data-cell="${focused}"]`)?.focus({ preventScroll: true });
+
+  const none = setup.selected === null;
+  els.setupPalette.innerHTML = PALETTE.map((code) => (
+    `<button type="button" data-piece="${code}" aria-label="${pieceLabel(code)}" ${none ? 'disabled' : ''}>${pieceMarkup(code)}</button>`
+  )).join('') + `<button class="setup-erase" type="button" data-piece="" ${none ? 'disabled' : ''}>Vaciar</button>`;
+
+  for (const [group, value] of [[els.setupPlayer, setup.player], [els.setupTurn, setup.turn], [els.setupBottom, setup.bottom]]) {
+    for (const button of group.children) button.setAttribute('aria-pressed', String(button.dataset.value === value));
+  }
+
+  const options = possibleCastling(setup.cells, setup.bottom);
+  els.setupCastlingField.hidden = options.length === 0;
+  els.setupCastling.innerHTML = options.map((flag) => (
+    `<label><input type="checkbox" data-castling="${flag}" ${setup.noCastling.has(flag) ? '' : 'checked'}> ${CASTLING_LABELS[flag]}</label>`
+  )).join('');
+
+  const result = checkSetup(currentSetup());
+  els.setupStart.disabled = Boolean(result.error);
+  let message = 'Compárala con tu imagen. Si algo no coincide, toca la casilla y elige la pieza.';
+  if (!setup.found) {
+    message = 'No encontré un tablero en la imagen. Prueba con una captura recta y completa, o coloca las piezas a mano.';
+  } else if (result.error) {
+    message = `${result.error} Toca la casilla y elige la pieza correcta.`;
+  } else if (setup.unsure.size > 0) {
+    message = `Revisa ${setup.unsure.size === 1 ? 'la casilla marcada' : `las ${setup.unsure.size} casillas marcadas`} en naranja: no estoy seguro.`;
+  }
+  els.setupMessage.textContent = message;
+  els.setupMessage.classList.toggle('is-error', !setup.found || Boolean(result.error));
+}
+
+function startFromSetup() {
+  const result = checkSetup(currentSetup());
+  if (result.error) return;
+  const { player } = state.setup;
+  if (gameInProgress() && !window.confirm('¿Empezar desde esta posición? Se perderá la partida actual.')) return;
+  state.needsSide = false;
+  els.setupDialog.close();
+  startNewGameAs(player, result.fen);
+}
+
+function wireSetupEvents() {
+  els.imageBtn.addEventListener('click', pickImage);
+  els.sideDialogImage.addEventListener('click', pickImage);
+  els.setupOther.addEventListener('click', pickImage);
+  els.imageInput.addEventListener('change', () => readImageFile(els.imageInput.files[0]));
+  els.setupCancel.addEventListener('click', () => els.setupDialog.close());
+  els.setupStart.addEventListener('click', startFromSetup);
+  els.setupDialog.addEventListener('close', () => {
+    state.setup = null;
+    // Si se canceló antes de la primera partida, falta elegir color.
+    if (state.needsSide) openSideDialog('initial');
+  });
+  els.setupBoard.addEventListener('click', (event) => {
+    const cell = event.target.closest?.('[data-cell]');
+    if (!cell) return;
+    const index = Number(cell.dataset.cell);
+    state.setup.selected = state.setup.selected === index ? null : index;
+    renderSetup();
+  });
+  els.setupPalette.addEventListener('click', (event) => {
+    const button = event.target.closest?.('[data-piece]');
+    if (!button || state.setup.selected === null) return;
+    state.setup.cells[state.setup.selected] = button.dataset.piece || null;
+    state.setup.unsure.delete(state.setup.selected);
+    state.setup.selected = null;
+    renderSetup();
+  });
+  for (const [group, key] of [[els.setupPlayer, 'player'], [els.setupTurn, 'turn'], [els.setupBottom, 'bottom']]) {
+    group.addEventListener('click', (event) => {
+      const button = event.target.closest?.('[data-value]');
+      if (!button) return;
+      state.setup[key] = button.dataset.value;
+      renderSetup();
+    });
+  }
+  els.setupCastling.addEventListener('change', (event) => {
+    const flag = event.target.dataset.castling;
+    if (event.target.checked) state.setup.noCastling.delete(flag);
+    else state.setup.noCastling.add(flag);
+    renderSetup();
+  });
+  // En el ordenador también vale pegar una captura.
+  document.addEventListener('paste', (event) => {
+    const file = [...(event.clipboardData?.files || [])].find((item) => item.type.startsWith('image/'));
+    if (!file) return;
+    event.preventDefault();
+    readImageFile(file);
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1648,6 +1942,19 @@ function onToggleAggressive() {
 }
 
 function wireEvents() {
+  wireSetupEvents();
+  els.settingsBtn.addEventListener('click', () => {
+    els.settingsDialog.showModal();
+    els.settingsDialog.focus();
+  });
+  els.settingsClose.addEventListener('click', () => els.settingsDialog.close());
+  els.prevBtn.addEventListener('click', () => stepReview(-1));
+  els.nextBtn.addEventListener('click', () => stepReview(1));
+  els.entryToggle.addEventListener('click', () => {
+    const open = document.body.classList.toggle('entry-open');
+    els.entryToggle.setAttribute('aria-expanded', String(open));
+    if (open) els.moveInput.focus();
+  });
   els.newGameBtn.addEventListener('click', newGame);
   els.undoBtn.addEventListener('click', undoMove);
   els.returnLiveBtn.addEventListener('click', returnToLive);
@@ -1681,7 +1988,7 @@ function wireEvents() {
     requestSuggestion(hasSuggestion);
   });
   els.mobileSuggestionPlay.addEventListener('click', playSuggestion);
-  els.mobileSuggestionOther.addEventListener('click', () => requestSuggestion(true));
+  els.mobileSuggestionOther.addEventListener('click', () => requestSuggestion(showsSuggestion(getView())));
   els.mobileSuggestionDetailToggle.addEventListener('click', () => {
     if (!showsSuggestion(getView())) return;
     state.mobileDetailOpen = !state.mobileDetailOpen;
@@ -1732,6 +2039,12 @@ function wireEvents() {
   });
 
   document.addEventListener('keydown', (event) => {
+    if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+      !event.target.closest?.('input, dialog') && !state.promotion) {
+      event.preventDefault();
+      stepReview(event.key === 'ArrowLeft' ? -1 : 1);
+      return;
+    }
     if (event.key !== 'Escape') return;
     if (state.promotion) {
       cancelPromotion();
@@ -1762,6 +2075,7 @@ function installTestHook() {
       state.promotion = null;
       clearSelection();
       state.game = game;
+      state.startFen = game.fen();
       state.history = [];
       state.reviewIndex = null;
       state.historyRenderedCount = -1;
@@ -1799,5 +2113,6 @@ if (restoredGame) {
   announce('Partida recuperada.');
   maybeAutoSuggest();
 } else {
+  state.needsSide = true;
   openSideDialog('initial');
 }

@@ -57,9 +57,30 @@ export function extractEntryTokens(text) {
 }
 
 function spanishSanToEnglish(token) {
-  return token.replace(/^([CDTRAcdtra])/, (letter) => (
-    SPANISH_TO_ENGLISH[letter.toUpperCase()] || letter
-  ));
+  return token
+    .replace(/^([CDTRAcdtra])/, (letter) => SPANISH_TO_ENGLISH[letter.toUpperCase()] || letter)
+    // La pieza de coronación también va en español: e8=D.
+    .replace(/([18])=?([DTAC])(?=[+#]*$)/, (_, rank, piece) => `${rank}=${SPANISH_TO_ENGLISH[piece]}`);
+}
+
+/**
+ * Idioma de una secuencia según sus letras inequívocas. Hace falta porque «R»
+ * es torre en inglés y rey en español.
+ */
+export function detectNotation(tokens) {
+  const english = tokens.some((token) => /^[NBQK]/.test(token) || /=[NBQ]/.test(token));
+  const spanish = tokens.some((token) => /^[CDTA]/.test(token) || /=[CDTA]/.test(token));
+  if (english === spanish) return null;
+  return english ? 'en' : 'es';
+}
+
+/** Jugadas que coinciden con el texto; «bxc3» y «Bxc3» no son lo mismo. */
+function matchSan(legal, text) {
+  const matches = legal.filter((move) => sanKey(move.san) === sanKey(text));
+  if (matches.length < 2) return matches;
+  const strip = (value) => value.replace(/[+#=]/g, '');
+  const exact = matches.filter((move) => strip(move.san) === strip(text));
+  return exact.length > 0 ? exact : matches;
 }
 
 function coordinateForm(token) {
@@ -85,7 +106,7 @@ function dedupeMoves(moves) {
  * Acepta SAN inglés (Nf3, Bxf7+), SAN español (Cf3, Axf7+), enroques (O-O,
  * 0-0) y coordenadas (e2e4, e2-e4, e7e8q, e1g1).
  */
-export function resolveEntryMove(chess, rawToken) {
+export function resolveEntryMove(chess, rawToken, notation = null) {
   const token = cleanEntryToken(rawToken);
   if (!token) return { status: 'none' };
 
@@ -112,17 +133,18 @@ export function resolveEntryMove(chess, rawToken) {
   // SAN estándar y SAN en español. "R" es la única letra ambigua entre ambos
   // idiomas (torre en inglés, rey en español), así que si las dos lecturas dan
   // jugadas distintas pedimos la forma con casillas.
-  const key = sanKey(token);
-  const english = legal.filter((move) => sanKey(move.san) === key);
-  const spanishKey = sanKey(spanishSanToEnglish(token));
+  let english = matchSan(legal, token);
+  const translated = spanishSanToEnglish(token);
   // Las letras de pieza en español son mayúsculas (Cf3, Ab5, Txe1). Si la
   // primera letra es minúscula y ya existe lectura inglesa (a6, exd5), se
   // respeta esa lectura para no confundir un peón con una pieza.
   const couldBeSpanish = token.length >= 3 &&
     (english.length === 0 || /^[CDTRA]/.test(token));
-  const spanish = couldBeSpanish && spanishKey !== key
-    ? legal.filter((move) => sanKey(move.san) === spanishKey)
+  let spanish = couldBeSpanish && sanKey(translated) !== sanKey(token)
+    ? matchSan(legal, translated)
     : [];
+  if (notation === 'en' && english.length > 0) spanish = [];
+  if (notation === 'es' && spanish.length > 0) english = [];
   const candidates = dedupeMoves([...english, ...spanish]);
   if (candidates.length === 1) return { status: 'ok', move: candidates[0] };
   if (candidates.length > 1) return { status: 'ambiguous', moves: candidates };

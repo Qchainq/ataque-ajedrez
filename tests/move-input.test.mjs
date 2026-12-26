@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
 import {
   describeEntryError,
+  detectNotation,
   extractEntryTokens,
   moveInputFromMove,
   resolveEntryMove,
@@ -99,4 +100,19 @@ test('de un PGN con variantes y anotaciones se queda con la línea principal', (
     ['e4', 'e5', 'Nf3', 'Nc6'],
   );
   assert.deepEqual(extractEntryTokens('1. e4 (1. d4 d5'), ['e4', '(1', 'd4', 'd5']);
+});
+
+test('distingue peón y alfil, coronación española y la R de cada idioma', () => {
+  const both = '4k3/8/8/8/8/2n5/1P1B4/4K3 w - - 0 1';
+  assert.equal(resolveEntryMove(new Chess(both), 'bxc3').move.san, 'bxc3');
+  assert.equal(resolveEntryMove(new Chess(both), 'Bxc3').move.san, 'Bxc3');
+  assert.equal(resolveEntryMove(new Chess(both), 'Axc3').move.san, 'Bxc3');
+  const promotion = '8/4P1k1/8/8/8/8/8/4K3 w - - 0 1';
+  assert.equal(resolveEntryMove(new Chess(promotion), 'e8=D').move.san, 'e8=Q');
+  assert.equal(resolveEntryMove(new Chess(promotion), 'e8=T').move.san, 'e8=R');
+
+  const rook = '4k3/8/8/8/8/8/8/R3K3 w - - 0 1';
+  assert.equal(resolveEntryMove(new Chess(rook), 'Rd1').status, 'ambiguous');
+  assert.equal(resolveEntryMove(new Chess(rook), 'Rd1', detectNotation(['e4', 'Nf3'])).move.san, 'Rd1');
+  assert.equal(resolveEntryMove(new Chess(rook), 'Rd1', detectNotation(['e4', 'Cf3'])).move.san, 'Kd1');
 });

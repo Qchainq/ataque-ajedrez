@@ -18,6 +18,13 @@ En el pie de la app aparece **Versión X.Y.Z · código de compilación** para c
 
 Por defecto juega a **máxima precisión**: usa la mejor jugada de Stockfish, con 2,5 s de análisis, sin sesgo de ataque. El modo agresivo es opcional y más arriesgado. Incluye detección de mates forzados y una barra fija en móvil para anotar y consultar sin perder de vista la sugerencia.
 
+## Empezar desde una imagen
+
+Si la partida ya está avanzada, pulsa **Desde imagen** y elige una captura del tablero. La app reconoce las piezas, marca en naranja las que no tiene claras y te deja corregirlas antes de empezar. La imagen se procesa en tu dispositivo: no se envía a ningún sitio.
+
+- Funciona con capturas de tableros digitales vistos de frente. No reconoce fotos de tableros físicos.
+- Una imagen no dice a quién le toca, si aún se puede enrocar ni si hay captura al paso: confirma el turno y los enroques en esa pantalla.
+
 ## Desarrollo
 
 El código fuente está en `src/` y las pruebas en `tests/`. El `index.html`, `sw.js`, `manifest.webmanifest` e `icons/` de la raíz los genera el build y son lo que publica GitHub Pages: no los edites a mano.

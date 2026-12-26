@@ -15,7 +15,6 @@ export const MATE = 100_000;
 
 const VALUE = { pawn: 100, knight: 320, bishop: 330, rook: 500, queen: 900, king: 0 };
 const PROMOTIONS = ['queen', 'rook', 'bishop', 'knight'];
-const ROLE_TO_PST = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 const VALUE_BY_COLOR = { white: 1, black: -1 };
 
 // Tablas desde la perspectiva de las blancas. El índice 0 es a8 y el 63 es h1.
@@ -107,7 +106,12 @@ export function legalMoves(pos) {
   const moves = [];
   for (const [from, dests] of pos.allDests(ctx)) {
     const role = pos.board.getRole(from);
-    for (const to of dests) {
+    const own = pos.board[pos.turn];
+    for (const dest of dests) {
+      // chessops expresa el enroque como «rey a su torre». Aquí se usa la
+      // casilla real del rey (g1, c1…), que es la que entiende la interfaz.
+      const castles = role === 'king' && own.has(dest);
+      const to = castles ? from - squareFile(from) + (dest > from ? 6 : 2) : dest;
       const promotes = role === 'pawn' && (squareRank(to) === 0 || squareRank(to) === 7);
       if (promotes) {
         for (const promotion of PROMOTIONS) moves.push({ from, to, promotion });
@@ -139,7 +143,7 @@ function pstIndex(square, color) {
 function positionalGain(pos, move) {
   const piece = pos.board.get(move.from);
   if (!piece) return 0;
-  const table = PST[ROLE_TO_PST[piece.role[0]]];
+  const table = PST[piece.role];
   return table[pstIndex(move.to, piece.color)] - table[pstIndex(move.from, piece.color)];
 }
 
@@ -217,7 +221,7 @@ export function evaluate(pos, aggressive = false) {
     // refleja verticalmente.
     const pstRow = color === 'white' ? 7 - rank : rank;
     const pstIndex = pstRow * 8 + file;
-    white += sign * (VALUE[role] + PST[ROLE_TO_PST[role[0]]][pstIndex]);
+    white += sign * (VALUE[role] + PST[role][pstIndex]);
 
     pieces.push({ role, color, file, rank });
 

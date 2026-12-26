@@ -112,7 +112,9 @@ function onStockfishLine(line) {
     const best = raw[1];
     const candidates = [...search.candidates.values()]
       .sort((a, b) => a.multipv - b.multipv);
-    if (candidates.length === 0 && best && best !== '(none)' && best !== 'none') {
+    // El bestmove puede no estar entre las líneas completas si la búsqueda se
+    // cortó a mitad de una profundidad: se añade para no perderlo.
+    if (best && best !== '(none)' && !candidates.some((candidate) => candidate.uci === best)) {
       candidates.push({
         uci: best,
         cp: null,
@@ -149,7 +151,9 @@ function stockfishSearch(request) {
     };
     activeSearch = search;
     stockfish.postMessage(`setoption name MultiPV value ${multiPv}`);
-    stockfish.postMessage(`position fen ${request.fen}`);
+    // Con las jugadas, Stockfish sabe qué posiciones ya se han repetido.
+    const moves = request.moves?.length ? ` moves ${request.moves.join(' ')}` : '';
+    stockfish.postMessage(`position fen ${moves ? request.startFen : request.fen}${moves}`);
     stockfish.postMessage(`go movetime ${Math.max(60, Math.floor(request.timeMs || 1500))}`);
 
     search.timer = setTimeout(() => {

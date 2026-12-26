@@ -69,7 +69,15 @@ async function waitForTitle(page, title) {
 }
 
 async function waitForSuggestion(page) {
-  await page.waitForSelector('.suggestion-result', { timeout: 20000 });
+  // En móvil la tarjeta está oculta: su contenido se ve en la barra fija.
+  await page.waitForSelector('.suggestion-result', { state: 'attached', timeout: 20000 });
+}
+
+/** Hace algo dentro de Ajustes y lo cierra. */
+async function inSettings(page, action) {
+  await page.click('#settings-btn');
+  await action();
+  if (await page.locator('#settings-dialog').evaluate((dialog) => dialog.open)) await page.click('#settings-close');
 }
 
 async function chooseSide(page, color) {
@@ -91,7 +99,7 @@ test('sugerir, ver la flecha y jugar la sugerencia', { skip: !executablePath ? '
     assert.equal(await page.locator('.square').count(), 64);
     assert.equal(await page.locator('.square .piece').count(), 32);
     assert.equal(await page.locator('#aggressive-toggle').isChecked(), false);
-    assert.equal(await page.locator('#aggressive-help').innerText(), 'Precisión máxima: la mejor jugada.');
+    assert.equal(await page.locator('#aggressive-help').textContent(), 'Precisión máxima: la mejor jugada.');
 
     // Al empezar con blancas, la primera idea también aparece sola.
     await waitForSuggestion(page);
@@ -146,7 +154,7 @@ test('movimiento manual, modo agresivo, réplica y deshacer', { skip: !executabl
     assert.equal(await page.locator('.result-san').innerText(), 'Nf3');
 
     // El modo equilibrado recalcula la idea con el criterio sin sesgo de ataque.
-    await page.uncheck('#aggressive-toggle');
+    await inSettings(page, () => page.uncheck('#aggressive-toggle'));
     await page.waitForFunction(() => (
       document.querySelector('.result-meta')?.textContent.includes('estilo equilibrado')
     ), null, { timeout: 20000 });
@@ -154,7 +162,7 @@ test('movimiento manual, modo agresivo, réplica y deshacer', { skip: !executabl
     assert.ok((await page.locator('.result-san').innerText()).length > 0);
 
     // Cambiar de modo con una sugerencia visible vuelve a calcularla.
-    await page.check('#aggressive-toggle');
+    await inSettings(page, () => page.check('#aggressive-toggle'));
     await page.waitForFunction(() => (
       document.querySelector('.result-meta')?.textContent.includes('estilo agresivo')
     ), null, { timeout: 20000 });
@@ -254,6 +262,24 @@ test('arrastrar una pieza, nueva partida y vista móvil sin desbordes', { skip: 
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
     await page.waitForTimeout(450);
     assert.equal(await page.locator('.result-san').count(), 1);
+    // Móviles estrechos y bajos: nada se sale y la barra no tapa los controles.
+    for (const [width, height] of [[320, 568], [360, 640], [375, 560], [375, 667], [430, 932], [501, 900]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(80);
+      const fit = await page.evaluate(() => {
+        const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+        window.scrollTo(0, 0);
+        return {
+          wide: document.documentElement.scrollWidth,
+          settings: box('#settings-btn').right,
+          tools: box('.board-tools').bottom,
+          bar: box('#mobile-suggestion').top,
+        };
+      });
+      assert.ok(fit.wide <= width && fit.settings <= width, `${width}: ${JSON.stringify(fit)}`);
+      assert.ok(fit.tools <= fit.bar, `${width}x${height}: ${JSON.stringify(fit)}`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
   } finally {
     await mobileContext.close();
@@ -455,7 +481,7 @@ test('jugar con negras: réplica manual con tablero girado', { skip: !executable
       assert.match(dialog.message(), /partida nueva como blancas/);
       await dialog.accept();
     });
-    await page.click('[data-side="w"]');
+    await inSettings(page, () => page.click('[data-side="w"]'));
     await waitForWhiteTurn(page);
     assert.equal(asked, true);
     assert.equal(await page.locator('.square').first().getAttribute('data-square'), 'a8');
@@ -535,7 +561,7 @@ test('muestra «Mate en N» cuando hay un mate forzado en pocas jugadas', { skip
   await page.goto(PAGE_URL);
   try {
     await chooseSide(page, 'w');
-    assert.match(await page.locator('#aggressive-help').innerText(), /Precisión máxima/);
+    assert.match(await page.locator('#aggressive-help').textContent(), /Precisión máxima/);
 
     await page.evaluate(() => window.__ataque.setPosition(
       'rn1qkbnr/1p2p1p1/p3bp1p/3pN3/3P4/3BP3/PP3PPP/RNBQK2R w KQkq - 0 1',
@@ -623,13 +649,20 @@ test('barra fija de sugerencia en móvil: jugar, otra idea y detalle desplegable
     assert.equal(await page.locator('#mobile-suggestion-tag').textContent(), initial.tag);
     assert.equal(await page.locator('#mobile-suggestion').evaluate((el) => getComputedStyle(el).position), 'fixed');
 
-    // La barra no se mueve al bajar por la réplica y deja hueco al final.
-    const topBefore = await page.locator('#mobile-suggestion').evaluate((el) => el.getBoundingClientRect().top);
-    await page.evaluate(() => window.scrollTo(0, 500));
-    await page.waitForTimeout(60);
-    const topAfter = await page.locator('#mobile-suggestion').evaluate((el) => el.getBoundingClientRect().top);
-    assert.equal(topAfter, topBefore);
-    assert.equal(await page.evaluate(() => window.scrollY > 0), true);
+    // Tablero, controles y sugerencia caben a la vez, sin bajar por la página.
+    const layout = await page.evaluate(() => {
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+      return {
+        boardTop: box('#board').top,
+        listBottom: box('#move-list').bottom,
+        barTop: box('#mobile-suggestion').top,
+        barBottom: box('#mobile-suggestion').bottom,
+        height: window.innerHeight,
+      };
+    });
+    assert.ok(layout.boardTop >= 0);
+    assert.ok(layout.listBottom <= layout.barTop, JSON.stringify(layout));
+    assert.ok(layout.barBottom <= layout.height);
 
     // Detalle desplegable, sin perder el botón ni su estado de accesibilidad.
     await page.click('#mobile-suggestion-detail-toggle');
@@ -659,6 +692,7 @@ test('barra fija de sugerencia en móvil: jugar, otra idea y detalle desplegable
     assert.equal(await page.locator('#mobile-suggestion').isVisible(), false);
 
     // Al anotar la jugada del rival vuelve a aparecer con la idea nueva.
+    await page.click('#entry-toggle');
     await page.fill('#move-input', 'e5');
     await page.locator('#move-input').press('Enter');
     await waitForWhiteTurn(page);
@@ -749,6 +783,107 @@ test('avisa cuando el rival tiene mate forzado', SKIP, async () => {
     assert.equal(await page.locator('.suggestion-card .tag').textContent(), 'Te dan mate en 1');
     assert.match(await page.locator('.result-detail').innerText(), /el rival puede dar mate/i);
     assert.equal(await page.evaluate(() => window.__ataque.getSuggestion().engine), 'stockfish');
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('se puede recorrer la partida con botones y flechas del teclado', SKIP, async () => {
+  const { page, context, errors } = await newHookedPage();
+  try {
+    await enterMoves(page, 'e4 e5 Nf3');
+    await page.click('#prev-btn');
+    await waitForTitle(page, 'Revisando 1... e5.');
+    await page.keyboard.press('ArrowLeft');
+    await waitForTitle(page, 'Revisando 1. e4.');
+    for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowRight');
+    await waitForTitle(page, 'Turno de las negras.');
+    assert.equal(await page.locator('#next-btn').isDisabled(), true);
+
+    // Tocar otra vez la pieza elegida la suelta.
+    await page.click('[data-square="d7"]');
+    await page.click('[data-square="d7"]');
+    assert.equal(await page.locator('.square.selected').count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('empezar desde una imagen: leer, corregir, jugar y recargar', SKIP, async () => {
+  const { page, context, errors } = await newHookedPage();
+  try {
+    // La captura es de la propia app, jugando con negras y en turno rival, así
+    // que no lleva flecha y tiene resaltada la última jugada (…c5).
+    await inSettings(page, () => page.click('[data-side="b"]'));
+    await enterMoves(page, 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be2 e5');
+    await waitForTitle(page, 'Turno de las blancas.');
+    const fen = await page.evaluate(() => window.__ataque.getFen());
+    await page.waitForTimeout(400); // que termine la transición del resaltado
+    const image = await page.screenshot();
+    const upload = { name: 'partida.png', mimeType: 'image/png', buffer: image };
+
+    await page.setInputFiles('#image-input', upload);
+    await page.waitForSelector('#setup-dialog[open]');
+    const pressed = (id) => page.locator(`#${id} [aria-pressed="true"]`).innerText();
+    assert.equal(await pressed('setup-bottom'), 'Negras');
+    assert.equal(await pressed('setup-player'), 'Negras');
+    assert.equal(await pressed('setup-turn'), 'Blancas');
+    assert.equal(await page.locator('.setup-cell svg').count(), 30);
+
+    // Quitar un rey impide empezar; volver a ponerlo lo arregla.
+    const king = page.locator('.setup-cell[aria-label*="rey blanco"]');
+    const index = await king.getAttribute('data-cell');
+    await king.click();
+    await page.click('#setup-palette [data-piece=""]');
+    assert.equal(await page.locator('#setup-start').isDisabled(), true);
+    assert.match(await page.locator('#setup-message').innerText(), /Falta el rey de las blancas/);
+    await page.click(`[data-cell="${index}"]`);
+    await page.click('#setup-palette [data-piece="wK"]');
+    assert.equal(await page.locator('#setup-start').isDisabled(), false);
+
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.click('#setup-start');
+    await waitForTitle(page, 'Turno de las blancas.');
+    const placement = (value) => value.split(' ').slice(0, 3).join(' ');
+    assert.equal(placement(await page.evaluate(() => window.__ataque.getFen())), placement(fen));
+
+    // La asistencia sigue desde ahí y la posición sobrevive a una recarga.
+    await enterMoves(page, 'Nb3');
+    await waitForSuggestion(page);
+    assert.equal(await page.evaluate(() => window.__ataque.getSuggestion().engine), 'stockfish');
+    await page.reload();
+    await waitForTitle(page, 'Tu turno, negras.');
+    assert.deepEqual(await historySans(page), ['Nb3']);
+    await page.click('#undo-btn');
+    await page.reload();
+    await waitForTitle(page, 'Turno de las blancas.');
+    assert.equal(placement(await page.evaluate(() => window.__ataque.getFen())), placement(fen));
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test('una imagen sin tablero o rota se explica y no toca la partida', SKIP, async () => {
+  const { page, context, errors } = await newHookedPage();
+  try {
+    await enterMoves(page, 'e4');
+    await page.setInputFiles('#image-input', { name: 'x.png', mimeType: 'image/png', buffer: Buffer.from('no es una imagen') });
+    await page.waitForFunction(() => /No pude abrir/.test(document.querySelector('#toast').textContent));
+    const blank = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 400;
+      canvas.height = 700;
+      return canvas.toDataURL().split(',')[1];
+    });
+    await page.setInputFiles('#image-input', { name: 'y.png', mimeType: 'image/png', buffer: Buffer.from(blank, 'base64') });
+    await page.waitForSelector('#setup-dialog[open]');
+    assert.match(await page.locator('#setup-message').innerText(), /No encontré un tablero/);
+    assert.equal(await page.locator('#setup-start').isDisabled(), true);
+    await page.click('#setup-cancel');
+    assert.deepEqual(await historySans(page), ['e4']);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

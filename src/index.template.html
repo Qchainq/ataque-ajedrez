@@ -29,23 +29,16 @@
         </span>
       </div>
       <div class="topbar-actions">
-        <span class="privacy-note"><span class="privacy-dot" aria-hidden="true"></span>Stockfish local</span>
-        <div class="side-picker" id="side-picker" role="group" aria-label="Elige tu color: blancas o negras. Cambiar de lado inicia una partida nueva.">
-          <span class="side-picker-label" aria-hidden="true">Juegas con</span>
-          <button class="side-option" type="button" data-side="w" aria-pressed="true" title="Sugerencias para blancas (inicia una partida nueva)">
-            <span class="side-dot side-dot-white" aria-hidden="true"></span>Blancas
-          </button>
-          <button class="side-option" type="button" data-side="b" aria-pressed="false" title="Sugerencias para negras (inicia una partida nueva)">
-            <span class="side-dot side-dot-black" aria-hidden="true"></span>Negras
-          </button>
-        </div>
-        <button class="button button-ghost" id="undo-btn" type="button" disabled>
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 7 7v4"/></svg>
-          <span class="button-label">Deshacer</span>
+        <button class="button button-ghost" id="image-btn" type="button" aria-label="Empezar desde una imagen">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.500"/><circle cx="9" cy="10" r="1.600"/><path d="m4 17 5-4 3 2.500 4-4.500 5 5"/></svg>
+          <span class="button-label">Desde imagen</span>
         </button>
         <button class="button button-solid" id="new-game-btn" type="button">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           <span class="button-label">Nueva partida</span>
+        </button>
+        <button class="button button-ghost button-icon" id="settings-btn" type="button" aria-label="Ajustes">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
         </button>
       </div>
     </header>
@@ -87,23 +80,25 @@
               </div>
             </div>
           </div>
-          <p class="board-hint" id="board-hint">Toca una pieza y luego su casilla. También puedes arrastrar.</p>
+          <div class="board-tools" role="group" aria-label="Controles de la partida">
+            <button class="tool-button" id="undo-btn" type="button" disabled>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 7 7v4"/></svg><span>Deshacer</span>
+            </button>
+            <button class="tool-button" id="prev-btn" type="button" aria-label="Jugada anterior" disabled>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+            </button>
+            <button class="tool-button" id="next-btn" type="button" aria-label="Jugada siguiente" disabled>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+            </button>
+            <button class="tool-button" id="entry-toggle" type="button" aria-expanded="false" aria-controls="move-entry">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/></svg><span>Escribir</span>
+            </button>
+          </div>
+          <p class="board-hint" id="board-hint"></p>
         </div>
       </section>
 
       <aside class="side-column" aria-label="Entrenador y jugadas">
-        <form class="move-entry-card" id="move-entry" autocomplete="off" novalidate>
-          <div class="move-entry-heading">
-            <label class="move-entry-label" for="move-input">Anotar jugada</label>
-            <span class="move-entry-tag">Entrada rápida</span>
-          </div>
-          <div class="move-entry-row">
-            <input class="move-entry-input" id="move-input" name="move" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e4, Cf3, e2e4…" aria-describedby="move-entry-feedback">
-            <button class="move-entry-submit" id="move-entry-submit" type="submit">Anotar</button>
-          </div>
-          <p class="move-entry-feedback" id="move-entry-feedback" role="status" aria-live="polite">Escribe una jugada o pega varias: 1. e4 e5 2. Nf3 Nc6</p>
-        </form>
-
         <section class="suggestion-card" id="suggestion-card" aria-labelledby="suggestion-heading" data-aggressive="true">
           <header class="card-heading">
             <div class="card-kicker">
@@ -113,22 +108,6 @@
             <span class="side-pill" id="suggestion-side">Blancas</span>
           </header>
 
-          <div class="aggressive-panel" id="aggressive-panel">
-            <div class="aggressive-copy">
-              <span class="aggressive-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.6 3-2.4 4.3-2.4 7 0 1.2.7 2.2 1.8 2.6-.1-1.6.8-2.8 2.1-4 .3 1.5 1.7 2.6 1.7 4.7 0 1.8-1.5 3.2-3.4 3.2a3.9 3.9 0 0 1-3.9-3.9c0-3.3 2.7-6.1 4.1-9.6Z"/><path d="M12 21h7"/><path d="M15 18v3"/></svg>
-              </span>
-              <span class="aggressive-text">
-                <span class="aggressive-label" id="aggressive-label">Modo agresivo</span>
-                <span class="aggressive-help" id="aggressive-help">Precisión máxima: la mejor jugada.</span>
-              </span>
-            </div>
-            <label class="switch" for="aggressive-toggle">
-              <input type="checkbox" id="aggressive-toggle" role="switch" aria-labelledby="aggressive-label" aria-describedby="aggressive-help">
-              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-            </label>
-          </div>
-
           <div class="suggestion-content" id="suggestion-content" aria-live="polite"></div>
 
           <button class="suggest-button" id="suggest-btn" type="button">
@@ -137,7 +116,6 @@
             </span>
             <span id="suggest-btn-label">Sugerir jugada</span>
           </button>
-          <p class="suggestion-footnote" id="suggestion-footnote">La idea aparecerá marcada con una flecha en el tablero.</p>
         </section>
 
         <section class="history-card" aria-labelledby="history-heading">
@@ -152,14 +130,23 @@
             <div class="move-list" id="move-list"></div>
           </div>
         </section>
+        <form class="move-entry-card" id="move-entry" autocomplete="off" novalidate>
+          <div class="move-entry-heading">
+            <label class="move-entry-label" for="move-input">Anotar jugada</label>
+            <span class="move-entry-tag">Entrada rápida</span>
+          </div>
+          <div class="move-entry-row">
+            <input class="move-entry-input" id="move-input" name="move" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e4, Cf3, e2e4…" aria-describedby="move-entry-feedback">
+            <button class="move-entry-submit" id="move-entry-submit" type="submit">Anotar</button>
+          </div>
+          <p class="move-entry-feedback" id="move-entry-feedback" role="status" aria-live="polite">Escribe una jugada o pega varias: 1. e4 e5 2. Nf3 Nc6</p>
+        </form>
       </aside>
     </main>
 
     <footer class="page-footer">
-      <span>Réplica manual.</span>
-      <span class="footer-sep" aria-hidden="true">·</span>
-      <span>Análisis 100 % local, sin conexión.</span>
-      <span class="footer-sep" aria-hidden="true">·</span>
+      <span class="footer-note">Análisis 100 % local, sin conexión.</span>
+      <span class="footer-sep footer-note" aria-hidden="true">·</span>
       <span class="footer-version" id="app-version" title="Versión instalada de Ataque">Versión __ATAQUE_VERSION_LABEL__</span>
     </footer>
   </div>
@@ -206,9 +193,92 @@
           <span class="side-choice-note">El rival mueve primero</span>
         </button>
       </div>
+      <button class="side-dialog-image" id="side-dialog-image" type="button">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.500"/><circle cx="9" cy="10" r="1.600"/><path d="m4 17 5-4 3 2.500 4-4.500 5 5"/></svg>
+        <span>Tengo la partida empezada: subir una imagen</span>
+      </button>
       <button class="side-dialog-cancel" id="side-dialog-cancel" type="button">Cancelar</button>
     </div>
   </dialog>
+
+  <dialog class="side-dialog" id="settings-dialog" tabindex="-1" aria-labelledby="settings-title">
+    <div class="side-dialog-inner">
+      <h2 id="settings-title">Ajustes</h2>
+        <div class="side-picker" id="side-picker" role="group" aria-label="Elige tu color: blancas o negras. Cambiar de lado inicia una partida nueva.">
+          <span class="side-picker-label" aria-hidden="true">Juegas con</span>
+          <button class="side-option" type="button" data-side="w" aria-pressed="true" title="Sugerencias para blancas (inicia una partida nueva)">
+            <span class="side-dot side-dot-white" aria-hidden="true"></span>Blancas
+          </button>
+          <button class="side-option" type="button" data-side="b" aria-pressed="false" title="Sugerencias para negras (inicia una partida nueva)">
+            <span class="side-dot side-dot-black" aria-hidden="true"></span>Negras
+          </button>
+        </div>
+      <p class="settings-note">Cambiar de color empieza una partida nueva.</p>
+          <div class="aggressive-panel" id="aggressive-panel">
+            <div class="aggressive-copy">
+              <span class="aggressive-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.6 3-2.4 4.3-2.4 7 0 1.2.7 2.2 1.8 2.6-.1-1.6.8-2.8 2.1-4 .3 1.5 1.7 2.6 1.7 4.7 0 1.8-1.5 3.2-3.4 3.2a3.9 3.9 0 0 1-3.9-3.9c0-3.3 2.7-6.1 4.1-9.6Z"/><path d="M12 21h7"/><path d="M15 18v3"/></svg>
+              </span>
+              <span class="aggressive-text">
+                <span class="aggressive-label" id="aggressive-label">Modo agresivo</span>
+                <span class="aggressive-help" id="aggressive-help">Precisión máxima: la mejor jugada.</span>
+              </span>
+            </div>
+            <label class="switch" for="aggressive-toggle">
+              <input type="checkbox" id="aggressive-toggle" role="switch" aria-labelledby="aggressive-label" aria-describedby="aggressive-help">
+              <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            </label>
+          </div>
+      <button class="side-dialog-cancel" id="settings-close" type="button">Cerrar</button>
+    </div>
+  </dialog>
+
+  <dialog class="side-dialog setup-dialog" id="setup-dialog" tabindex="-1" aria-labelledby="setup-title">
+    <div class="side-dialog-inner">
+      <h2 id="setup-title">Confirma la posición</h2>
+      <p class="setup-message" id="setup-message" role="status" aria-live="polite"></p>
+      <div class="setup-layout">
+        <div class="setup-main">
+          <div class="setup-board" id="setup-board" role="group" aria-label="Posición leída. Toca una casilla para cambiar su pieza."></div>
+          <div class="setup-palette" id="setup-palette" role="group" aria-label="Pieza para la casilla elegida"></div>
+        </div>
+        <div class="setup-side">
+          <canvas class="setup-photo" id="setup-photo" width="240" height="240" role="img" aria-label="Tu imagen"></canvas>
+          <div class="setup-field">
+            <span class="setup-label" id="setup-player-label">Juegas con</span>
+            <div class="setup-segment" id="setup-player" role="group" aria-labelledby="setup-player-label">
+              <button type="button" data-value="w" aria-pressed="false">Blancas</button>
+              <button type="button" data-value="b" aria-pressed="false">Negras</button>
+            </div>
+          </div>
+          <div class="setup-field">
+            <span class="setup-label" id="setup-turn-label">Le toca a</span>
+            <div class="setup-segment" id="setup-turn" role="group" aria-labelledby="setup-turn-label">
+              <button type="button" data-value="w" aria-pressed="false">Blancas</button>
+              <button type="button" data-value="b" aria-pressed="false">Negras</button>
+            </div>
+          </div>
+          <div class="setup-field">
+            <span class="setup-label" id="setup-bottom-label">Abajo están</span>
+            <div class="setup-segment" id="setup-bottom" role="group" aria-labelledby="setup-bottom-label">
+              <button type="button" data-value="w" aria-pressed="false">Blancas</button>
+              <button type="button" data-value="b" aria-pressed="false">Negras</button>
+            </div>
+          </div>
+          <div class="setup-field" id="setup-castling-field">
+            <span class="setup-label" id="setup-castling-label">Aún pueden enrocar</span>
+            <div class="setup-castling" id="setup-castling" role="group" aria-labelledby="setup-castling-label"></div>
+          </div>
+        </div>
+      </div>
+      <div class="setup-actions">
+        <button class="setup-start" id="setup-start" type="button">Empezar desde aquí</button>
+        <button class="setup-other" id="setup-other" type="button">Otra imagen</button>
+        <button class="setup-other" id="setup-cancel" type="button">Cancelar</button>
+      </div>
+    </div>
+  </dialog>
+  <input id="image-input" type="file" accept="image/*" hidden>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div class="sr-only" id="announcer" aria-live="polite"></div>
